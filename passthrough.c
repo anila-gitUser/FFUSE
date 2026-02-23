@@ -1,0 +1,840 @@
+/*
+  FUSE: Filesystem in Userspace
+  Copyright (C) 2001-2007  Miklos Szeredi <miklos@szeredi.hu>
+  Copyright (C) 2011       Sebastian Pipping <sebastian@pipping.org>
+
+  This program can be distributed under the terms of the GNU GPLv2.
+  See the file GPL2.txt.
+*/
+
+/** @file
+ *
+ * This file system mirrors the existing file system hierarchy of the
+ * system, starting at the root file system. This is implemented by
+ * just "passing through" all requests to the corresponding user-space
+ * libc functions. Its performance is terrible.
+ *
+ * Compile with
+ *
+ *     gcc -Wall passthrough.c `pkg-config fuse3 --cflags --libs` -o passthrough
+ *
+ * ## Source code ##
+ * \include passthrough.c
+ */
+
+
+#define FUSE_USE_VERSION FUSE_MAKE_VERSION(3, 18)
+
+#define _GNU_SOURCE
+#define HAVE_UTIMENSAT 1
+
+#ifdef linux
+/* For pread()/pwrite()/utimensat() */
+#define _XOPEN_SOURCE 700
+#endif
+
+#include <fuse.h>
+#include <stdio.h>
+#include <string.h>
+#include <stdbool.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <dirent.h>
+#include <errno.h>
+#include <sys/time.h>
+#include <ctype.h>
+#ifdef HAVE_SETXATTR
+#include <sys/xattr.h>
+#endif
+
+#include "passthrough_helpers.h"
+#include "hdf5_fault_injector.h"
+#include <stdlib.h>
+#include <time.h>
+
+static int fi_fail_rate = 0;      // percentage (0–100)
+static int fi_delay_ms = 0;       // artificial delay
+static int fi_drop_writes = 0;    // int or boolean???
+bool fi_permanent_write = false;
+float fi_transient_write_error_rate = 0.0;
+
+/* Simple JSON parser for fault injection config */
+static int parse_fault_injection_config(const char *config_path)
+{
+	FILE *f = fopen(config_path, "r");
+	if (!f) {
+		fprintf(stderr, "Warning: Could not open config file '%s'\n", config_path);
+		return -1;
+	}
+
+	/* Read entire file */
+	if (fseek(f, 0, SEEK_END) != 0) {
+		fclose(f);
+		return -1;
+	}
+	long sz = ftell(f);
+	if (sz < 0) {
+		fclose(f);
+		return -1;
+	}
+	rewind(f);
+
+	char *buf = malloc(sz + 1);
+	if (!buf) {
+		fclose(f);
+		return -1;
+	}
+	if (fread(buf, 1, sz, f) != (size_t)sz) {
+		free(buf);
+		fclose(f);
+		return -1;
+	}
+	buf[sz] = '\0';
+	fclose(f);
+
+	/* Parse fault_injection section using simple string search */
+	char *fi_start = strstr(buf, "\"fault_injection\"");
+	if (!fi_start) {
+		free(buf);
+		return -1;
+	}
+
+	/* Extract delay_ms */
+	char *delay_key = strstr(fi_start, "\"delay_ms\"");
+	if (delay_key) {
+		sscanf(delay_key, "\"delay_ms\": %d", &fi_delay_ms);
+	}
+
+	/* Extract fail_rate */
+	char *fail_key = strstr(fi_start, "\"fail_rate\"");
+	if (fail_key) {
+		sscanf(fail_key, "\"fail_rate\": %d", &fi_fail_rate);
+	}
+
+	/* Extract transient_write_error_rate */
+	char *transient_key = strstr(fi_start, "\"transient_write_error_rate\"");
+	if (transient_key) {
+		sscanf(transient_key, "\"transient_write_error_rate\": %f", &fi_transient_write_error_rate);
+	}
+
+	/* Extract permanent_write */
+	char *perm_key = strstr(fi_start, "\"permanent_write\"");
+	if (perm_key) {
+		char *value_start = strchr(perm_key, ':');
+		if (value_start) {
+			/* Skip whitespace and ':' */
+			while (*value_start && (*value_start == ':' || isspace(*value_start))) {
+				value_start++;
+			}
+			fi_permanent_write = (strncmp(value_start, "true", 4) == 0);
+		}
+	}
+
+	/* Extract drop_writes */
+	char *drop_key = strstr(fi_start, "\"drop_writes\"");
+	if (drop_key) {
+		sscanf(drop_key, "\"drop_writes\": %d", &fi_drop_writes);
+	}
+
+	free(buf);
+	fprintf(stderr, "Loaded fault injection config from %s\n", config_path);
+	return 0;
+}
+
+static void fi_init(void)
+{
+	/* Try to load from config file first (check multiple locations) */
+	const char *config_paths[] = {
+		"args.json",                                    // current dir
+		"/home/anila/libfuse/example/args.json",       // absolute path
+		NULL
+	};
+	
+	for (int i = 0; config_paths[i] != NULL; i++) {
+		if (parse_fault_injection_config(config_paths[i]) == 0) {
+			break;  // Successfully loaded, stop searching
+		}
+	}
+
+	/* Environment variables override config file */
+	if (getenv("FI_DELAY_MS")) {
+		fi_delay_ms = atoi(getenv("FI_DELAY_MS"));
+	}
+	if (getenv("FI_FAIL_RATE")) {
+		fi_fail_rate = atoi(getenv("FI_FAIL_RATE"));
+	}
+	if (getenv("FI_TRANSIENT_WRITE_ERROR_RATE")) {
+		fi_transient_write_error_rate = atof(getenv("FI_TRANSIENT_WRITE_ERROR_RATE"));
+	}
+	if (getenv("FI_PERMANENT_WRITE")) {
+		fi_permanent_write = (getenv("FI_PERMANENT_WRITE") != NULL);
+	}
+	if (getenv("FI_DROP_WRITES")) {
+		fi_drop_writes = atoi(getenv("FI_DROP_WRITES"));
+	}
+
+	fprintf(stderr,
+	"Fault Injection settings:\n"
+	"  FI_DELAY_MS=%d\n"
+    "  FI_FAIL_RATE=%d\n"
+    "  FI_DROP_WRITES=%s\n"
+    "  FI_TRANSIENT_WRITE_ERROR_RATE=%.3f\n",
+	fi_delay_ms,
+    fi_fail_rate,
+    fi_drop_writes ? "true" : "false",
+    fi_transient_write_error_rate);
+}
+
+
+static int fill_dir_plus = 0;
+static int readdir_zero_ino;
+
+static int should_fail_permanent_write(void)
+{
+    if (fi_fail_rate <= 0){
+        return 0;
+	}
+	int random_value = rand() % 100;
+	fprintf(stderr, "random_value in should_fail_permanent_write() =%d\n", random_value);
+    return random_value < fi_fail_rate;
+}
+
+static inline bool should_fail_transient_write_error(double p) {
+    return ((double)rand() / RAND_MAX) < p;
+}
+
+static int maybe_delay(void)
+{
+    if (fi_delay_ms > 0) {
+        usleep(fi_delay_ms * 1000);
+        fprintf(stderr, "FI Delayed writing! \n");
+    }
+	return 0; // It should not return -EIO on completion, 0 means success
+}
+
+static void *xmp_init(struct fuse_conn_info *conn,
+		      struct fuse_config *cfg)
+{
+	(void) conn;
+	cfg->use_ino = !readdir_zero_ino;
+
+	/* parallel_direct_writes feature depends on direct_io features.
+	   To make parallel_direct_writes valid, need either set cfg->direct_io
+	   in current function (recommended in high level API) or set fi->direct_io
+	   in xmp_create() or xmp_open(). */
+	// cfg->direct_io = 1;
+	  /* cfg->parallel_direct_writes not available in libfuse 3.14 */
+
+
+	/* Pick up changes from lower filesystem right away. This is
+	   also necessary for better hardlink support. When the kernel
+	   calls the unlink() handler, it does not know the inode of
+	   the to-be-removed entry and can therefore not invalidate
+	   the cache of the associated inode - resulting in an
+	   incorrect st_nlink value being reported for any remaining
+	   hardlinks to this inode. */
+	if (!cfg->auto_cache) {
+		cfg->entry_timeout = 0;
+		cfg->attr_timeout = 0;
+		cfg->negative_timeout = 0;
+	}
+	fi_init();
+
+   	srand(time(NULL));
+	return NULL;
+}
+
+static int xmp_getattr(const char *path, struct stat *stbuf,
+		       struct fuse_file_info *fi)
+{
+	(void) fi;
+	int res;
+
+	res = lstat(path, stbuf);
+	if (res == -1)
+		return -errno;
+
+	return 0;
+}
+
+static int xmp_access(const char *path, int mask)
+{
+	int res;
+
+	res = access(path, mask);
+	if (res == -1)
+		return -errno;
+
+	return 0;
+}
+
+static int xmp_readlink(const char *path, char *buf, size_t size)
+{
+	int res;
+
+	res = readlink(path, buf, size - 1);
+	if (res == -1)
+		return -errno;
+
+	buf[res] = '\0';
+	return 0;
+}
+
+
+static int xmp_readdir(const char *path, void *buf, fuse_fill_dir_t filler,
+		       off_t offset, struct fuse_file_info *fi,
+		       enum fuse_readdir_flags flags)
+{
+	DIR *dp;
+	struct dirent *de;
+
+	(void) offset;
+	(void) fi;
+	(void) flags;
+
+	dp = opendir(path);
+	if (dp == NULL)
+		return -errno;
+
+	while ((de = readdir(dp)) != NULL) {
+		struct stat st;
+		if (fill_dir_plus) {
+			fstatat(dirfd(dp), de->d_name, &st,
+				AT_SYMLINK_NOFOLLOW);
+		} else {
+			memset(&st, 0, sizeof(st));
+			st.st_ino = de->d_ino;
+			st.st_mode = de->d_type << 12;
+		}
+		if (readdir_zero_ino)
+			st.st_ino = 0;
+		if (filler(buf, de->d_name, &st, 0, fill_dir_plus))
+			break;
+	}
+
+	closedir(dp);
+	return 0;
+}
+
+static int xmp_mknod(const char *path, mode_t mode, dev_t rdev)
+{
+	int res;
+
+	res = mknod_wrapper(AT_FDCWD, path, NULL, mode, rdev);
+	if (res == -1)
+		return -errno;
+
+	return 0;
+}
+
+static int xmp_mkdir(const char *path, mode_t mode)
+{
+	int res;
+
+	res = mkdir(path, mode);
+	if (res == -1)
+		return -errno;
+
+	return 0;
+}
+
+static int xmp_unlink(const char *path)
+{
+	int res;
+
+	res = unlink(path);
+	if (res == -1)
+		return -errno;
+
+	return 0;
+}
+
+static int xmp_rmdir(const char *path)
+{
+	int res;
+
+	res = rmdir(path);
+	if (res == -1)
+		return -errno;
+
+	return 0;
+}
+
+static int xmp_symlink(const char *from, const char *to)
+{
+	int res;
+
+	res = symlink(from, to);
+	if (res == -1)
+		return -errno;
+
+	return 0;
+}
+
+static int xmp_rename(const char *from, const char *to, unsigned int flags)
+{
+	int res;
+
+	if (flags)
+		return -EINVAL;
+
+	res = rename(from, to);
+	if (res == -1)
+		return -errno;
+
+	return 0;
+}
+
+static int xmp_link(const char *from, const char *to)
+{
+	int res;
+
+	res = link(from, to);
+	if (res == -1)
+		return -errno;
+
+	return 0;
+}
+
+static int xmp_chmod(const char *path, mode_t mode,
+		     struct fuse_file_info *fi)
+{
+	(void) fi;
+	int res;
+
+	res = chmod(path, mode);
+	if (res == -1)
+		return -errno;
+
+	return 0;
+}
+
+static int xmp_chown(const char *path, uid_t uid, gid_t gid,
+		     struct fuse_file_info *fi)
+{
+	(void) fi;
+	int res;
+
+	res = lchown(path, uid, gid);
+	if (res == -1)
+		return -errno;
+
+	return 0;
+}
+
+static int xmp_truncate(const char *path, off_t size,
+			struct fuse_file_info *fi)
+{
+	int res;
+
+	if (fi != NULL)
+		res = ftruncate(fi->fh, size);
+	else
+		res = truncate(path, size);
+	if (res == -1)
+		return -errno;
+
+	return 0;
+}
+
+#ifdef HAVE_UTIMENSAT
+static int xmp_utimens(const char *path, const struct timespec ts[2],
+		       struct fuse_file_info *fi)
+{
+	(void) fi;
+	int res;
+
+	/* don't use utime/utimes since they follow symlinks */
+	res = utimensat(0, path, ts, AT_SYMLINK_NOFOLLOW);
+	if (res == -1)
+		return -errno;
+
+	return 0;
+}
+#endif
+
+static int xmp_create(const char *path, mode_t mode,
+		      struct fuse_file_info *fi)
+{
+	int res;
+
+	res = open(path, fi->flags, mode);
+	if (res == -1)
+		return -errno;
+
+	fi->fh = res;
+	return 0;
+}
+
+static int xmp_open(const char *path, struct fuse_file_info *fi)
+{
+	int res;
+
+	res = open(path, fi->flags);
+	if (res == -1)
+		return -errno;
+
+        /* Enable direct_io when open has flags O_DIRECT to enjoy the feature
+        parallel_direct_writes (i.e., to get a shared lock, not exclusive lock,
+        for writes to the same file). */
+	if (fi->flags & O_DIRECT) {
+		fi->direct_io = 1;
+		//fi->parallel_direct_writes = 1; not available in libfuse  3.14.0
+	}
+
+	fi->fh = res;
+	return 0;
+}
+
+static int xmp_read(const char *path, char *buf, size_t size, off_t offset,
+		    struct fuse_file_info *fi)
+{
+	int fd;
+	int res;
+
+	if(fi == NULL)
+		fd = open(path, O_RDONLY);
+	else
+		fd = fi->fh;
+	
+	if (fd == -1)
+		return -errno;
+
+	// Fault injection logic for reads
+	fprintf(stderr, "[FI] xmp_read(...) path=%s, size=%zu, offset=%ld\n", path, size, offset);
+	
+	// FI: Delay on reads
+	if (fi_delay_ms) {
+		fprintf(stderr, "[FI] Adding read delay: %dms\n", fi_delay_ms);
+		maybe_delay();
+	}
+
+	// FI: Fail read permanently
+	if (fi_permanent_write && should_fail_permanent_write()) {
+		fprintf(stderr, "[FI] READ FAILED: EIO\n");
+		if(fi == NULL) close(fd);
+		return -EIO;
+	}
+
+	// FI: Transient read errors
+	if (fi_transient_write_error_rate > 0 &&
+		should_fail_transient_write_error(fi_transient_write_error_rate)) {
+		fprintf(stderr, "[FI] TRANSIENT READ ERROR: EIO\n");
+		if(fi == NULL) close(fd);
+		return -EIO;
+	}
+
+	res = pread(fd, buf, size, offset);
+	if (res == -1)
+		res = -errno;
+
+	if(fi == NULL)
+		close(fd);
+	return res;
+}
+
+static int xmp_write(const char *path, const char *buf, size_t size,
+		     off_t offset, struct fuse_file_info *fi)
+{
+	fprintf(stderr, "[FI] In function xmp_write(...) \n");
+	int fd;
+	int res;
+
+	(void) fi;
+	if(fi == NULL)
+		fd = open(path, O_WRONLY);
+	else
+		fd = fi->fh;
+	
+	if (fd == -1)
+		return -errno;
+
+	// Fault injection logic
+	fprintf(stderr, "[FI] Applying fault injection logic now! \n");
+	
+	// FI: Delay
+	if (fi_delay_ms) {
+		fprintf(stderr, "[FI] Going to add delay \n");
+		maybe_delay();
+		fprintf(stderr, "[FI] delay added \n");
+	}
+	
+	// FI: Permanent write failure
+	if (fi_permanent_write &&
+		should_fail_permanent_write()) {
+			fprintf(stderr, "[FI] permanent write fault injected\n");
+			return -EIO;
+		}
+
+	// FI: Transient faults
+	if (fi_transient_write_error_rate > 0 &&
+		should_fail_transient_write_error(fi_transient_write_error_rate)) {
+			fprintf(stderr, "[FI] transient write error: EIO\n");
+			return -EIO;
+		}
+
+	// FI: Drop writes
+   	 if (fi_drop_writes &&
+	   		 should_fail_permanent_write()) {
+       		 fprintf(stderr, "[FI] write dropped\n");
+       		 return size;   // lie: report success
+   	 }
+
+	// FI: HDF5-specific corruption (if file is .h5)
+	if (strstr(path, ".h5") != NULL) {
+		fault_config_t hdf5_config = {
+			.type = FAULT_DATA,
+			.offset = 100 + (rand() % 1000),
+			.num_bytes = 4
+		};
+		if (rand() % 100 < 5) {  // 5% chance
+			fprintf(stderr, "[FI] HDF5 data corruption at offset %u\n", hdf5_config.offset);
+			inject_fault_fd(fd, &hdf5_config);
+		}
+	}
+
+	res = pwrite(fd, buf, size, offset);
+	if (res == -1)
+		res = -errno;
+
+	if(fi == NULL)
+		close(fd);
+	return res;
+}
+
+static int xmp_statfs(const char *path, struct statvfs *stbuf)
+{
+	int res;
+
+	res = statvfs(path, stbuf);
+	if (res == -1)
+		return -errno;
+
+	return 0;
+}
+
+static int xmp_release(const char *path, struct fuse_file_info *fi)
+{
+	(void) path;
+	close(fi->fh);
+	return 0;
+}
+
+static int xmp_fsync(const char *path, int isdatasync,
+		     struct fuse_file_info *fi)
+{
+	/* Just a stub.	 This method is optional and can safely be left
+	   unimplemented */
+
+	(void) path;
+	(void) isdatasync;
+	(void) fi;
+	return 0;
+}
+
+static int xmp_fallocate(const char *path, int mode,
+			off_t offset, off_t length, struct fuse_file_info *fi)
+{
+	int fd;
+	int res;
+
+	(void) fi;
+
+	if(fi == NULL)
+		fd = open(path, O_WRONLY);
+	else
+		fd = fi->fh;
+	
+	if (fd == -1)
+		return -errno;
+
+	res = do_fallocate(fd, mode, offset, length);
+
+	if(fi == NULL)
+		close(fd);
+	return res;
+}
+
+#ifdef HAVE_SETXATTR
+/* xattr operations are optional and can safely be left unimplemented */
+static int xmp_setxattr(const char *path, const char *name, const char *value,
+			size_t size, int flags)
+{
+	int res = lsetxattr(path, name, value, size, flags);
+	if (res == -1)
+		return -errno;
+	return 0;
+}
+
+static int xmp_getxattr(const char *path, const char *name, char *value,
+			size_t size)
+{
+	int res = lgetxattr(path, name, value, size);
+	if (res == -1)
+		return -errno;
+	return res;
+}
+
+static int xmp_listxattr(const char *path, char *list, size_t size)
+{
+	int res = llistxattr(path, list, size);
+	if (res == -1)
+		return -errno;
+	return res;
+}
+
+static int xmp_removexattr(const char *path, const char *name)
+{
+	int res = lremovexattr(path, name);
+	if (res == -1)
+		return -errno;
+	return 0;
+}
+#endif /* HAVE_SETXATTR */
+
+#ifdef HAVE_COPY_FILE_RANGE
+static ssize_t xmp_copy_file_range(const char *path_in,
+				   struct fuse_file_info *fi_in,
+				   off_t offset_in, const char *path_out,
+				   struct fuse_file_info *fi_out,
+				   off_t offset_out, size_t len, int flags)
+{
+	int fd_in, fd_out;
+	ssize_t res;
+
+	if(fi_in == NULL)
+		fd_in = open(path_in, O_RDONLY);
+	else
+		fd_in = fi_in->fh;
+
+	if (fd_in == -1)
+		return -errno;
+
+	if(fi_out == NULL)
+		fd_out = open(path_out, O_WRONLY);
+	else
+		fd_out = fi_out->fh;
+
+	if (fd_out == -1) {
+		close(fd_in);
+		return -errno;
+	}
+
+	res = copy_file_range(fd_in, &offset_in, fd_out, &offset_out, len,
+			      flags);
+	if (res == -1)
+		res = -errno;
+
+	if (fi_out == NULL)
+		close(fd_out);
+	if (fi_in == NULL)
+		close(fd_in);
+
+	return res;
+}
+#endif
+
+static off_t xmp_lseek(const char *path, off_t off, int whence, struct fuse_file_info *fi)
+{
+	int fd;
+	off_t res;
+
+	if (fi == NULL)
+		fd = open(path, O_RDONLY);
+	else
+		fd = fi->fh;
+
+	if (fd == -1)
+		return -errno;
+
+	res = lseek(fd, off, whence);
+	if (res == -1)
+		res = -errno;
+
+	if (fi == NULL)
+		close(fd);
+	return res;
+}
+
+#ifdef HAVE_STATX
+static int xmp_statx(const char *path, int flags, int mask, struct statx *stxbuf,
+		     struct fuse_file_info *fi)
+{
+	int fd = -1;
+	int res;
+
+	if (fi)
+		fd = fi->fh;
+
+	res = statx(fd, path, flags | AT_SYMLINK_NOFOLLOW, mask, stxbuf);
+	if (res == -1)
+		return -errno;
+
+	return 0;
+}
+#endif
+
+static const struct fuse_operations xmp_oper = {
+	.init           = xmp_init,
+	.getattr	= xmp_getattr,
+	.access		= xmp_access,
+	.readlink	= xmp_readlink,
+	.readdir	= xmp_readdir,
+	.mknod		= xmp_mknod,
+	.mkdir		= xmp_mkdir,
+	.symlink	= xmp_symlink,
+	.unlink		= xmp_unlink,
+	.rmdir		= xmp_rmdir,
+	.rename		= xmp_rename,
+	.link		= xmp_link,
+	.chmod		= xmp_chmod,
+	.chown		= xmp_chown,
+	.truncate	= xmp_truncate,
+#ifdef HAVE_UTIMENSAT
+	.utimens	= xmp_utimens,
+#endif
+	.open		= xmp_open,
+	.create 	= xmp_create,
+	.read		= xmp_read,
+	.write		= xmp_write,
+	.statfs		= xmp_statfs,
+	.release	= xmp_release,
+	.fsync		= xmp_fsync,
+	.fallocate	= xmp_fallocate,
+#ifdef HAVE_SETXATTR
+	.setxattr	= xmp_setxattr,
+	.getxattr	= xmp_getxattr,
+	.listxattr	= xmp_listxattr,
+	.removexattr	= xmp_removexattr,
+#endif
+#ifdef HAVE_COPY_FILE_RANGE
+	.copy_file_range = xmp_copy_file_range,
+#endif
+	.lseek		= xmp_lseek,
+#ifdef HAVE_STATX
+	.statx		= xmp_statx,
+#endif
+};
+
+int main(int argc, char *argv[])
+{
+	enum { MAX_ARGS = 10 };
+	int i,new_argc;
+	char *new_argv[MAX_ARGS];
+
+	umask(0);
+
+	/* Process the "--plus" option apart */
+	for (i=0, new_argc=0; (i<argc) && (new_argc<MAX_ARGS); i++) {
+		if (!strcmp(argv[i], "--plus")) {
+			fill_dir_plus = FUSE_FILL_DIR_PLUS;
+		} else if (!strcmp(argv[i], "--readdir-zero-inodes")) {
+			// Return zero inodes from readdir
+			readdir_zero_ino = 1;
+		} else {
+			new_argv[new_argc++] = argv[i];
+		}
+	}
+	return fuse_main(new_argc, new_argv, &xmp_oper, NULL);
+}

@@ -1,0 +1,16 @@
+{
+  "description": "Test JSON configuration with fault injection values",
+  "fuse_args": [
+    "--foreground",
+    "-o",
+    "allow_other",
+    "/home/anila/fuse_test/mount"
+  ],
+  "fault_injection": {
+    "delay_ms": 100,
+    "fail_rate": 25,
+    "transient_write_error_rate": 0.15,
+    "permanent_write": true,
+    "drop_writes": 5
+  }
+}
