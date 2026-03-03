@@ -1,93 +1,369 @@
-# fault_injection_fuse
+# FUSE HDF5 Fault Injection Framework
 
+## Overview
 
-
-## Getting started
-
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
-
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
-
-## Add your files
-
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
-
-```
-cd existing_repo
-git remote add origin https://gitlab-ce.gwdg.de/aghazan/fault_injection_fuse.git
-git branch -M main
-git push -uf origin main
-```
-
-## Integrate with your tools
-
-* [Set up project integrations](https://gitlab-ce.gwdg.de/aghazan/fault_injection_fuse/-/settings/integrations)
-
-## Collaborate with your team
-
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
-
-## Test and Deploy
-
-Use the built-in continuous integration in GitLab.
-
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
-
-***
-
-# Editing this README
-
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
-
-## Suggestions for a good README
-
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
-
-## Name
-Choose a self-explaining name for your project.
+A research framework that combines **FUSE (Filesystem in Userspace)** with systematic **fault injection** capabilities for HDF5 files. This project enables controlled testing of HDF5 application resilience by simulating various file system and data corruption scenarios.
 
 ## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+This project implements a FUSE passthrough filesystem that intercepts file I/O operations and injects configurable faults into HDF5 files. It's designed for researchers and developers who need to test how HDF5 applications handle corrupted, truncated, or malformed data files under controlled conditions.
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+**Use Cases:**
+- Testing error handling in HDF5 applications
+- Validating data integrity mechanisms
+- Studying application behavior under I/O failures
+- Benchmarking recovery strategies
+- Research on fault tolerance in scientific computing
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+
+
+## Features
+
+- **Current Fault Injection Capabilities:**
+  - Configurable I/O operation failure rates
+  - Artificial I/O delays
+  - Write dropping and transient write error injection
+  - Silent data corruption modes
+  
+- **Configurable Fault Injection:**
+  - JSON-based configuration system
+  - Adjustable failure rates (0-100%)
+  - Transient vs. permanent fault control
+  - Dynamic fault parameters
+  
+- **FUSE Filesystem:**
+  - Transparent filesystem interception
+  - Passthrough architecture for minimal overhead
+  - Support for directory structures and subdir modules
+  - Debuggable with GDB attachment capabilities
+
+- **Testing Tools:**
+  - HDF5 file generators (Python)
+  - h5dump integration for result analysis
+  - Comprehensive test scripts
+  - Fault analysis utilities
+
+## Architecture
+
+```
+┌────────────────────────────────┐
+│  Test Program                  │
+│  (C/Python + h5dump)           │
+└────────────────┬───────────────┘
+                 │
+                 ▼
+┌────────────────────────────────┐
+│  HDF5 Library                  │
+│  (libhdf5 / h5py)              │
+└────────────────┬───────────────┘
+                 │
+                 ▼
+         ┌───────────────┐
+         │  POSIX System │
+         │  Calls        │
+         │ (read,write,  │
+         │  fsync, etc)  │
+         └───────┬───────┘
+                 │
+                 ▼
+┌────────────────────────────────────────┐
+│  FUSE Passthrough Filesystem Layer     │
+│  ┌──────────────────────────────────┐  │
+│  │  xmp_read() / xmp_write()        │  │
+│  │  xmp_open() / xmp_release()      │  │
+│  │  (passthrough.c)                 │  │
+│  │                                  │  │
+│  │  ┌────────────────────────────┐  │  │
+│  │  │ Fault Injection Logic      │  │  │
+│  │  │ in xmp_write():            │  │  │
+│  │  │ • fail_rate                │  │  │
+│  │  │ • delay_ms                 │  │  │
+│  │  │ • transient_write_errors   │  │  │
+│  │  │ • drop_writes              │  │  │
+│  │  │ • silent_corruption        │  │  │
+│  │  └────────────────────────────┘  │  │
+│  └──────────────────────────────────┘  │
+└────────────────┬───────────────────────┘
+                 │
+                 ▼
+┌────────────────────────────────┐
+│  Underlying Filesystem         │
+│  (ext4 / other)                │
+└────────────────┬───────────────┘
+                 │
+                 ▼
+         ┌──────────────┐
+         │   Disk       │
+         │   Storage    │
+         └──────────────┘
+```
+
+## Prerequisites
+
+### System Requirements
+- Linux kernel with FUSE support
+- GCC compiler (4.9 or later)
+- FUSE 3.0 or higher development libraries
+- HDF5 tools and libraries
+- Python 3.6+ (for test utilities)
+
+### Installation
+
+**Ubuntu/Debian:**
+```bash
+sudo apt-get update
+sudo apt-get install -y \
+    build-essential \
+    pkg-config \
+    libfuse-dev \
+    libhdf5-dev \
+    hdf5-tools \
+    python3-h5py \
+    gdb
+```
+
+**macOS:**
+```bash
+brew install macfuse pkg-config hdf5
+pip3 install h5py
+```
+
+**Configure FUSE package path (if needed):**
+```bash
+export PKG_CONFIG_PATH=/path/to/fuse3.pc:$PKG_CONFIG_PATH
+```
+
+## Building
+
+### Using Makefile
+```bash
+make              # Build the hdf5_test_passthrough target
+make test         # Build and run tests
+make clean        # Clean build artifacts
+```
+
+### Manual Build (Passthrough FUSE)
+```bash
+gcc -Wall -g -fdiagnostics-color=always \
+    passthrough.c hdf5_fault_injector.c \
+    `pkg-config fuse3 --cflags --libs` \
+    -o passthrough
+```
 
 ## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+### 1. Create Test Mount Point
+```bash
+mkdir -p /home/user/fuse_test/mount
+mkdir -p /home/user/fuse_test/backing
+```
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+### 2. Create Test HDF5 Files
+```bash
+python3 create_hdf5_file.py
+```
+
+### 3. Create Fault Injection Configuration
+Create `args.json`:
+```json
+{
+  "description": "Example fault injection configuration",
+  "fault_injection": {
+    "delay_ms": 50,
+    "fail_rate": 10,
+    "drop_writes": false,
+    "permanent_write": true,
+    "transient_write_error_rate": 0.05,
+    "silent_corruption": false
+  }
+}
+```
+
+### 4. Mount the FUSE Filesystem
+```bash
+./passthrough -f -d -o modules=subdir,subdir=/home/user/fuse_test/backing \
+    /home/user/fuse_test/mount
+```
+
+**Options:**
+- `-f`: Run in foreground (useful for debugging)
+- `-d`: Enable debug output
+- `-o modules=subdir,subdir=PATH`: Mount backing directory at specified path
+
+### 5. Test with h5dump
+```bash
+h5dump /home/user/fuse_test/mount/test.h5
+```
+
+### Unmounting
+```bash
+sudo umount -l /home/user/fuse_test/mount
+```
+
+## Configuration
+
+The fault injection behavior is controlled via JSON configuration files. Supported parameters:
+
+| Parameter | Type | Range | Description |
+|-----------|------|-------|-------------|
+| `fail_rate` | int | 0-100 | Percentage of operations to fail |
+| `delay_ms` | int | ≥0 | Artificial I/O delay in milliseconds |
+| `drop_writes` | bool | true/false | Drop write operations |
+| `permanent_write` | bool | true/false | Make write errors permanent |
+| `transient_write_error_rate` | float | 0.0-1.0 | Probability of transient write errors |
+| `silent_corruption` | bool | true/false | Silently corrupt data without raising errors |
+
+## Project Structure
+
+```
+.
+├── passthrough.c              # Main FUSE filesystem implementation
+├── passthrough_helpers.h      # Helper functions for FUSE operations
+├── hdf5_fault_injector.c      # Fault injection logic
+├── hdf5_fault_injector.h      # Fault injector API
+├── hdf5_error_analyzer.c      # Error analysis utilities
+├── create_hdf5_file.py        # HDF5 test file generator
+├── fault_injector.py          # Python fault injection utilities
+├── test_h5dump_faults.sh      # HDF5 testing script
+├── Makefile                   # Build configuration
+├── args.json                  # Fault injection configuration
+└── README.md                  # This file
+```
+
+## Examples
+
+### Example 1: High Failure Rate (10% of operations fail)
+Test application behavior under frequent I/O failures:
+```bash
+# Edit args.json
+cat > args.json << 'EOF'
+{
+  "fault_injection": {
+    "fail_rate": 10,
+    "delay_ms": 0,
+    "drop_writes": false,
+    "permanent_write": true,
+    "transient_write_error_rate": 0.0,
+    "silent_corruption": false
+  }
+}
+EOF
+
+# Mount and test
+./passthrough -f /mnt/test
+h5dump /mnt/test/file.h5
+```
+
+### Example 2: Transient Write Errors (25% transient error rate)
+Simulate occasional, non-permanent write failures:
+```json
+{
+  "fault_injection": {
+    "fail_rate": 0,
+    "delay_ms": 0,
+    "drop_writes": false,
+    "permanent_write": false,
+    "transient_write_error_rate": 0.25,
+    "silent_corruption": false
+  }
+}
+```
+
+### Example 3: Delayed I/O with Low Failure Rate
+Add latency and occasional failures:
+```json
+{
+  "fault_injection": {
+    "delay_ms": 100,
+    "fail_rate": 5,
+    "drop_writes": false,
+    "permanent_write": true,
+    "transient_write_error_rate": 0.0,
+    "silent_corruption": false
+  }
+}
+```
+
+## Debugging
+
+### Enable Debug Output
+Run FUSE in foreground with debug flag:
+```bash
+./passthrough -f -d /mnt/test
+```
+
+### Attach GDB to Running Process
+```bash
+gdb -p $(pgrep -f 'passthrough.*fuse_test/mount')
+```
+
+### View System Logs
+```bash
+sudo dmesg | tail -20
+```
+
+### Check FUSE Mount Status
+```bash
+mount | grep fuse
+df -h | grep fuse
+```
+
+## Troubleshooting
+
+| Issue | Solution |
+|-------|----------|
+| "fuse: unknown option" | Update FUSE library or check module options syntax |
+| "Permission denied" mounting | May require sudo depending on FUSE configuration |
+| "pkg-config: command not found" | Install pkg-config: `sudo apt-get install pkg-config` |
+| HDF5 file not found | Ensure backing directory path exists and contains HDF5 files |
+| Fault injection not triggering | Check args.json configuration is being loaded; verify fail_rate > 0 |
+
+## Testing
+
+Run the comprehensive test suite:
+```bash
+make test
+```
+
+Run HDF5-specific fault tests:
+```bash
+chmod +x test_h5dump_faults.sh
+./test_h5dump_faults.sh
+```
+
+## Performance Considerations
+
+- FUSE introduces ~10-30% I/O overhead compared to direct filesystem access
+- Fault injection with high fail rates may cause significant latency
+- Artificial delays (`delay_ms`) are cumulative with real filesystem operations
+- Consider using tmpfs for backing store in high-throughput scenarios
 
 ## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+Contributions are welcome! Areas for improvement:
+- Additional fault types (network-level errors, timing violations)
+- Performance optimizations
+- Extended HDF5 coverage and edge cases
+- Additional language bindings (Python, Go)
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+## Roadmap / Future Milestones
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+### Planned Features
+- **Fault Type Selection** (`fault_type` parameter): Enable selective fault injection for signature corruption, header corruption, file truncation, and targeted data corruption
+- **Advanced Corruption Patterns**: Byte-level corruption targeting specific data structures
+- **Performance Profiling**: Built-in metrics for fault injection overhead
+- **Configuration Validation**: Schema validation for args.json configuration files
 
 ## License
-For open source projects, say how it is licensed.
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+This project includes code from FUSE examples. See individual files for license information.
+
+## References
+
+- [FUSE Documentation](https://github.com/libfuse/libfuse)
+- [HDF5 Official Site](https://www.hdfgroup.org/solutions/hdf5/)
+- [h5dump Manual](https://support.hdfgroup.org/HDF5/doc/tools.html)
+
+## Project Status
+
+Active development for PhD research.
