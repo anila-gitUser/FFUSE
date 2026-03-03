@@ -14,7 +14,7 @@
 /notify_inval_inode_fh
 /notify_store_retrieve
 /notify_inval_entry
-// Ignore object files
+# Ignore object files
 *.o
-// Ignore shell scripts
+# Ignore shell scripts
 *.sh

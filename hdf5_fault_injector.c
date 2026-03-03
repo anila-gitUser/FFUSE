@@ -19,14 +19,14 @@ int inject_fault_fd(int fd, fault_config_t *config) {
     }
 
     unsigned char buffer[512];
-    ssize_t bytes_read;
+    //ssize_t bytes_read;
 
     lseek(fd, config->offset, SEEK_SET);
     
     switch (config->type) {
         case FAULT_SIGNATURE:
             /* Corrupt first 8 bytes (HDF5 signature) */
-            write(fd, "\x00BADDATA", 8);
+            write(fd, "\0" "BADDATA", 8);
             fprintf(stderr, "[FAULT] Corrupted HDF5 signature\n");
             break;
             

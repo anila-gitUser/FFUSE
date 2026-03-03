@@ -52,6 +52,7 @@
 #include "hdf5_fault_injector.h"
 #include <stdlib.h>
 #include <time.h>
+#include <limits.h>
 
 static int fi_fail_rate = 0;      // percentage (0–100)
 static int fi_delay_ms = 0;       // artificial delay
@@ -142,37 +143,55 @@ static int parse_fault_injection_config(const char *config_path)
 	return 0;
 }
 
+static char startup_cwd[PATH_MAX] = "";
+
 static void fi_init(void)
 {
-	/* Try to load from config file first (check multiple locations) */
+	char startup_args[PATH_MAX] = "";
+	/* build startup_args safely */
+	size_t needed = strlen(startup_cwd) + 1 + strlen("args.json"); /* +1 for '/' */
+	if (needed < sizeof(startup_args)) {
+		int ret = snprintf(startup_args, sizeof(startup_args), "%s/args.json", startup_cwd);
+		if (ret < 0 || (size_t)ret >= sizeof(startup_args)) {
+			/* snprintf failed or truncated unexpectedly; treat as not found */
+			startup_args[0] = '\0';
+		}
+	} else {
+		/* path would overflow buffer -> don't use it */
+		startup_args[0] = '\0';
+	}
+
 	const char *config_paths[] = {
-		"args.json",                                    // current dir
-		"/home/anila/libfuse/example/args.json",       // absolute path
+		startup_args[0] ? startup_args : NULL,
+		"args.json",                                 // current dir (relative)
+		//"/home/anila/libfuse/example/args.json",       // fallback
 		NULL
 	};
-	
+
 	for (int i = 0; config_paths[i] != NULL; i++) {
+		if (config_paths[i] == NULL)
+			continue;
 		if (parse_fault_injection_config(config_paths[i]) == 0) {
 			break;  // Successfully loaded, stop searching
 		}
 	}
 
-	/* Environment variables override config file */
-	if (getenv("FI_DELAY_MS")) {
-		fi_delay_ms = atoi(getenv("FI_DELAY_MS"));
-	}
-	if (getenv("FI_FAIL_RATE")) {
-		fi_fail_rate = atoi(getenv("FI_FAIL_RATE"));
-	}
-	if (getenv("FI_TRANSIENT_WRITE_ERROR_RATE")) {
-		fi_transient_write_error_rate = atof(getenv("FI_TRANSIENT_WRITE_ERROR_RATE"));
-	}
-	if (getenv("FI_PERMANENT_WRITE")) {
-		fi_permanent_write = (getenv("FI_PERMANENT_WRITE") != NULL);
-	}
-	if (getenv("FI_DROP_WRITES")) {
-		fi_drop_writes = atoi(getenv("FI_DROP_WRITES"));
-	}
+	// /* Environment variables override config file */
+	// if (getenv("FI_DELAY_MS")) {
+	// 	fi_delay_ms = atoi(getenv("FI_DELAY_MS"));
+	// }
+	// if (getenv("FI_FAIL_RATE")) {
+	// 	fi_fail_rate = atoi(getenv("FI_FAIL_RATE"));
+	// }
+	// if (getenv("FI_TRANSIENT_WRITE_ERROR_RATE")) {
+	// 	fi_transient_write_error_rate = atof(getenv("FI_TRANSIENT_WRITE_ERROR_RATE"));
+	// }
+	// if (getenv("FI_PERMANENT_WRITE")) {
+	// 	fi_permanent_write = (getenv("FI_PERMANENT_WRITE") != NULL);
+	// }
+	// if (getenv("FI_DROP_WRITES")) {
+	// 	fi_drop_writes = atoi(getenv("FI_DROP_WRITES"));
+	// }
 
 	fprintf(stderr,
 	"Fault Injection settings:\n"
@@ -554,6 +573,7 @@ static int xmp_write(const char *path, const char *buf, size_t size,
 	fprintf(stderr, "[FI] Applying fault injection logic now! \n");
 	
 	// FI: Delay
+	fprintf(stderr, "[FI] Delay Value = %d ms\n", fi_delay_ms);
 	if (fi_delay_ms) {
 		fprintf(stderr, "[FI] Going to add delay \n");
 		maybe_delay();
@@ -824,6 +844,13 @@ int main(int argc, char *argv[])
 	char *new_argv[MAX_ARGS];
 
 	umask(0);
+
+	/* Record the working directory at process startup so fi_init()
+	   can prefer args.json from the directory where the user started
+	   the process. This avoids requiring absolute paths. */
+	if (getcwd(startup_cwd, sizeof(startup_cwd)) == NULL) {
+		startup_cwd[0] = '\0';
+	}
 
 	/* Process the "--plus" option apart */
 	for (i=0, new_argc=0; (i<argc) && (new_argc<MAX_ARGS); i++) {
