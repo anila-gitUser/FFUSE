@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Generate HTML report from test results
+Generate HTML report from test results - Updated for 7-phase workflow
+Matches ORCHESTRATION_WORKFLOW.md specification
 """
 
 import json
@@ -9,39 +10,45 @@ from pathlib import Path
 from datetime import datetime
 
 class HTMLReportGenerator:
-    """Generate HTML report from test results"""
+    """Generate HTML report from test results - 7-phase workflow"""
     
-    def __init__(self, summary_file="/home/anila/test_results/test_summary.json",
-                 findings_file="/home/anila/test_results/research_findings.json",
-                 results_file="/home/anila/test_results/test_results.json"):
-        self.summary_file = Path(summary_file)
+    def __init__(self, results_dir="/home/anila/test_results",
+                 findings_file="/home/anila/test_results/research_findings.json"):
+        self.results_dir = Path(results_dir)
         self.findings_file = Path(findings_file)
-        self.results_file = Path(results_file)
         
-        self.summary = {}
+        self.phase_data = {}
         self.findings = {}
-        self.results = []
+        self.all_results = []
+        self.merged_results = {}
         
         self.load_data()
     
     def load_data(self):
-        """Load all data files"""
-        if self.summary_file.exists():
-            with open(self.summary_file) as f:
-                self.summary = json.load(f)
+        """Load all phase-specific data files"""
+        self.phases = ["baseline", "errors", "short_io", "transient", "cascading", "delayed_injection", "silent_corruption"]
+        
+        for phase in self.phases:
+            phase_file = self.results_dir / f"test_results_{phase}.json"
+            if phase_file.exists():
+                with open(phase_file) as f:
+                    self.phase_data[phase] = json.load(f)
+                    if isinstance(self.phase_data[phase], dict) and "test_results" in self.phase_data[phase]:
+                        self.all_results.extend(self.phase_data[phase]["test_results"])
+                    else:
+                        self.all_results.extend(self.phase_data[phase])
+        
+        merged_file = self.results_dir / "test_results_merged.json"
+        if merged_file.exists():
+            with open(merged_file) as f:
+                self.merged_results = json.load(f)
         
         if self.findings_file.exists():
             with open(self.findings_file) as f:
                 self.findings = json.load(f)
-        
-        if self.results_file.exists():
-            with open(self.results_file) as f:
-                self.results = json.load(f)
-                if isinstance(self.results, dict) and "test_results" in self.results:
-                    self.results = self.results["test_results"]
     
     def generate_html(self):
-        """Generate HTML report"""
+        """Generate HTML report matching ORCHESTRATION_WORKFLOW.md specification"""
         html = """<!DOCTYPE html>
 <html>
 <head>
@@ -65,6 +72,7 @@ class HTMLReportGenerator:
         .status-fail { color: #dc3545; }
         .status-warn { color: #ffc107; }
         footer { margin-top: 50px; padding-top: 20px; border-top: 1px solid #ccc; color: #666; font-size: 12px; }
+        .phase-config { background: #f0f0f0; padding: 10px; border-radius: 5px; font-size: 14px; }
     </style>
 </head>
 <body>
@@ -72,12 +80,13 @@ class HTMLReportGenerator:
 """
 
         html += self._generate_executive_summary()
-        html += self._generate_robustness_assessment()
-        html += self._generate_key_findings()
-        html += self._generate_by_phase_table()
-        html += self._generate_by_error_table()
-        html += self._generate_critical_weaknesses()
-        html += self._generate_strengths()
+        html += self._generate_phase_overview()
+        html += self._generate_phase_detail_sections()
+        html += self._generate_expected_test_counts()
+        html += self._generate_merged_results_structure()
+        html += self._generate_robustness_metrics_table()
+        html += self._generate_vulnerability_assessment()
+        html += self._generate_fault_injection_models_table()
         html += self._generate_recommendations()
         html += "</body>\n</html>"
         
@@ -85,208 +94,254 @@ class HTMLReportGenerator:
     
     def _generate_executive_summary(self):
         """Generate executive summary section"""
-        total = self.summary.get("total_tests", len(self.results))
-        passed = self.summary.get("passed", 0)
-        failed = self.summary.get("failed", 0)
-        silent = self.summary.get("silent_failures", 0)
-        data_ok = self.summary.get("data_integrity_ok", 0)
-        
-        pass_rate = (passed / total * 100) if total > 0 else 0
-        fail_rate = (failed / total * 100) if total > 0 else 0
+        total_tests = len(self.all_results)
+        total_phases = len(self.phase_data)
         
         return f"""
     <h2>Executive Summary</h2>
     <div class="metric">
-        <strong>Total Tests:</strong> {total}<br/>
-        <strong>Passed:</strong> <span class="status-pass">{passed} ({pass_rate:.1f}%)</span><br/>
-        <strong>Failed (Crashed):</strong> <span class="status-fail">{failed} ({fail_rate:.1f}%)</span><br/>
-        <strong>Silent Failures:</strong> <span class="status-warn">{silent}</span><br/>
-        <strong>Data Integrity OK:</strong> {data_ok} tests
+        <strong>Total Phases:</strong> {total_phases}<br/>
+        <strong>Total Tests:</strong> {total_tests} (approximately 120-480 based on iterations)<br/>
+        <strong>Test Workflow:</strong> Phase-specific configuration with FUSE mount/unmount cycle<br/>
+        <strong>Output Files:</strong> {total_phases} phase-specific JSON files + merged results
     </div>
 """
-    
-    def _generate_robustness_assessment(self):
-        """Generate robustness assessment section"""
-        q3 = self.findings.get("research_questions", {}).get("Q3_robustness", {})
-        fiore_score = q3.get("fiore_score", "N/A")
-        crash_rate = q3.get("crash_rate", "N/A")
-        assessment = q3.get("assessment", "N/A")
+
+    def _generate_phase_overview(self):
+        """Generate test phases overview header"""
+        return """
+    <h2>Test Phases Overview</h2>
+"""
+
+    def _generate_phase_detail_sections(self):
+        """Generate detailed sections for each phase"""
+        phase_configs = {
+            "baseline": {
+                "description": "No fault injection - establish normal operation baseline",
+                "focus": "Create baseline file, establish reference hash",
+                "key_metrics": "Success rate should be 100% with 0% crash rate"
+            },
+            "errors": {
+                "description": "10% error rate with dynamic error codes (EIO, EAGAIN, EINTR, ENOMEM, ENOSPC)",
+                "focus": "Error handling for individual fault scenarios",
+                "test_types": "Read, Write (5 error codes × 2 operations = 10 tests)",
+                "fault_models": "Permanent Write Failure, Permanent Read Failure",
+                "key_metrics": "Crash rate per error code, error detection rate, data preservation"
+            },
+            "short_io": {
+                "description": "Partial I/O simulation - return fewer bytes than requested",
+                "focus": "Partial I/O handling and retry logic",
+                "test_scenarios": "Short by 512, 1024, 2048, 3072 bytes",
+                "operations": "Read, Write (4 variants × 2 operations = 8 tests)",
+                "fault_models": "Short Write (xmp_write:680-699), Short Read (xmp_read:592-610)",
+                "key_metrics": "Retry success rate, data loss detection, completion time"
+            },
+            "transient": {
+                "description": "15% transient errors (fail then succeed)",
+                "focus": "Retry loop correctness and recovery logic",
+                "error_types": "EAGAIN (11), EINTR (4)",
+                "retry_scenarios": "1, 3, 5 failures before success",
+                "fault_models": "Transient Write Error Rate (xmp_write:652-658), Transient Read Error Rate (xmp_read:582-590)",
+                "key_metrics": "Retry count accuracy, recovery success after transient faults, timeout behavior"
+            },
+            "cascading": {
+                "description": "Multiple fault modes combined - delay(5ms) + fail_rate(15%) + transient(8%) + drop_writes(1) + silent_corruption(true)",
+                "focus": "Combined fault mode handling and stress testing",
+                "scenarios": "Rapid sequential operations, Mixed error codes in sequence, Combined fault configuration",
+                "fault_models": "All fault models combined (delay, fail_rate, transient, drop_writes, silent_corruption)",
+                "key_metrics": "FIORE score, robustness under stress"
+            },
+            "delayed_injection": {
+                "description": "50ms delay + 8% fail rate + 12% transient errors",
+                "focus": "Timeout handling, retry logic, throughput degradation under high latency",
+                "test_scenarios": "Short timeout (5s), Medium timeout (10s), Long timeout (30s), Stress test",
+                "fault_models": "High Latency + Fault Injection (maybe_delay 50ms per operation)",
+                "key_metrics": "Timeout handling effectiveness, retry logic under latency, throughput degradation"
+            },
+            "silent_corruption": {
+                "description": "2ms delay + no error reporting + silent data corruption",
+                "focus": "Checksum validation and data integrity checks",
+                "operations": "Read, Write, Mixed",
+                "fault_models": "HDF5 Silent Corruption (xmp_write:667-678) - 5% chance of corruption with 4 bytes at random offset (100-1100)",
+                "detection": "Hash comparison against baseline",
+                "key_metrics": "Corruption detection rate, checksum validation effectiveness"
+            }
+        }
         
-        assessment_class = "status-pass" if "EXCELLENT" in assessment or "GOOD" in assessment else "status-fail"
-        
-        return f"""
-    <h2>Robustness Assessment</h2>
+        html = ""
+        for phase, config in phase_configs.items():
+            test_count = len(self.phase_data.get(phase, []))
+            if isinstance(self.phase_data.get(phase), dict) and "test_results" in self.phase_data[phase]:
+                test_count = len(self.phase_data[phase]["test_results"])
+            
+            html += f"""
+    <h3>Phase {self.phases.index(phase) + 1}: {phase.replace('_', ' ').title()}</h3>
     <div class="metric">
-        <strong>FIORE Score:</strong> {fiore_score}<br/>
-        <strong>Crash Rate:</strong> <span class="{'status-fail' if float(crash_rate.rstrip('%')) > 5 else 'status-pass'}">{crash_rate}</span><br/>
-        <strong>Assessment:</strong> <span class="{assessment_class}">{assessment}</span>
+        <strong>Config:</strong> config/args_{phase}.json<br/>
+        <strong>Description:</strong> {config['description']}<br/>
+        <strong>Focus:</strong> {config['focus']}<br/>
+        {f"<strong>Test Scenarios:</strong> {config['test_scenarios']}<br/>" if 'test_scenarios' in config else ""}
+        {f"<strong>Test Types:</strong> {config.get('test_types', '')}<br/>" if 'test_types' in config else ""}
+        {f"<strong>Operations:</strong> {config.get('operations', '')}<br/>" if 'operations' in config else ""}
+        {f"<strong>Fault Models:</strong> {config['fault_models']}<br/>" if 'fault_models' in config else ""}
+        {f"<strong>Detection:</strong> {config['detection']}<br/>" if 'detection' in config else ""}
+        <strong>Output:</strong> test_results_{phase}.json<br/>
+        <strong>Key Metrics:</strong> {config['key_metrics']}
     </div>
 """
-    
-    def _generate_key_findings(self):
-        """Generate key findings section"""
-        q1 = self.findings.get("research_questions", {}).get("Q1_fault_handling", {})
-        q2 = self.findings.get("research_questions", {}).get("Q2_wrong_results", {})
-        q5 = self.findings.get("research_questions", {}).get("Q5_short_io", {})
-        
-        detection_rate = q1.get("result", "N/A")
-        silent_rate = q2.get("metrics", {}).get("silent_failure_rate", "N/A")
-        retry_rate = q5.get("retry_rate", "N/A")
-        integrity_rate = q5.get("data_integrity_rate", "N/A")
-        
-        return f"""
-    <h2>Key Findings</h2>
-    
-    <h3>Fault Handling Capability</h3>
-    <div class="metric">
-        <strong>Error Detection Rate:</strong> <span class="{'status-fail' if float(detection_rate.rstrip('%')) < 50 else 'status-pass'}">{detection_rate}</span>
-    </div>
-    
-    <h3>Data Integrity</h3>
-    <div class="metric">
-        <strong>Silent Failure Rate:</strong> <span class="{'status-fail' if float(silent_rate.rstrip('%')) > 5 else 'status-pass'}">{silent_rate}</span><br/>
-        <strong>Data Corruption Rate:</strong> {q2.get('metrics', {}).get('data_corruption_rate', 'N/A')}
-    </div>
-    
-    <h3>Short I/O Handling</h3>
-    <div class="metric">
-        <strong>Retry Rate:</strong> <span class="{'status-warn' if float(retry_rate.rstrip('%')) < 50 else 'status-pass'}">{retry_rate}</span><br/>
-        <strong>Data Integrity Rate:</strong> <span class="{'status-pass' if float(integrity_rate.rstrip('%')) > 90 else 'status-fail'}">{integrity_rate}</span><br/>
-        <strong>Assessment:</strong> {q5.get('assessment', 'N/A')}
-    </div>
-"""
-    
-    def _generate_by_phase_table(self):
-        """Generate table grouped by test phase"""
-        by_phase = self.findings.get("research_questions", {}).get("Q4_working_conditions", {}).get("by_test_phase", {})
+        return html
+
+    def _generate_expected_test_counts(self):
+        """Generate expected test counts by phase table"""
+        test_counts = [
+            ["baseline", "Baseline file creation, Normal I/O operations", "1-10 tests", "Establish reference metrics"],
+            ["errors", "EIO, EAGAIN, EINTR, ENOMEM, ENOSPC × Read+Write", "10 tests (5×2)", "Error code handling"],
+            ["short_io", "512, 1024, 2048, 3072 bytes short × Read+Write", "8 tests (4×2)", "Partial I/O retry logic"],
+            ["transient", "EAGAIN, EINTR × 1,3,5 retry scenarios", "6 tests (2×3)", "Recovery testing"],
+            ["cascading", "Rapid operations, Error sequences, Combined config", "3-10 tests", "Stress testing"],
+            ["delayed_injection", "5s, 10s, 30s timeouts + stress test", "4 tests", "Timeout and latency"],
+            ["silent_corruption", "Read, Write, Mixed operations with corruption", "3 tests", "Data integrity checks"]
+        ]
         
         rows = ""
-        for phase, stats in sorted(by_phase.items()):
-            if phase == "merged":
-                continue
-            total = stats.get("total_tests", stats.get("total", 0))
-            crashes = stats.get("crashes", 0)
-            crash_rate = stats.get("crash_rate", "0%")
-            data_ok = stats.get("data_integrity_ok", "N/A")
-            
-            crash_class = "status-fail" if crashes > 0 else "status-pass"
-            
+        for phase, test_types, expected, focus in test_counts:
             rows += f"""
         <tr>
             <td>{phase}</td>
-            <td>{total}</td>
-            <td class="{crash_class}">{crashes}</td>
-            <td class="{crash_class}">{crash_rate}</td>
-            <td>{data_ok if data_ok != 'N/A' else 'Unknown'}</td>
+            <td>{test_types}</td>
+            <td>{expected}</td>
+            <td>{focus}</td>
         </tr>"""
         
         return f"""
-    <h2>Results by Test Phase</h2>
+    <h2>Expected Test Counts by Phase</h2>
     <table>
         <tr>
             <th>Phase</th>
-            <th>Total Tests</th>
-            <th>Crashes</th>
-            <th>Crash Rate</th>
-            <th>Data Integrity OK</th>
-        </tr>
-{rows}
+            <th>Test Types</th>
+            <th>Expected Tests</th>
+            <th>Focus Area</th>
+        </tr>{rows}
     </table>
 """
-    
-    def _generate_by_error_table(self):
-        """Generate table grouped by error code"""
-        by_error = self.findings.get("research_questions", {}).get("Q4_working_conditions", {}).get("by_error_type", {})
+
+    def _generate_merged_results_structure(self):
+        """Generate merged results structure description"""
+        return """
+    <h2>Merged Results Structure</h2>
+    <div class="metric">
+        <strong>test_results_merged.json</strong> - All phases combined with metadata:<br/>
+        <br/>
+        &nbsp;&nbsp;metadata:<br/>
+        &nbsp;&nbsp;&nbsp;&nbsp;total_phases: 7<br/>
+        &nbsp;&nbsp;&nbsp;&nbsp;phases_tested: ["baseline", "errors", "short_io", "transient", "cascading", "delayed_injection", "silent_corruption"]<br/>
+        &nbsp;&nbsp;&nbsp;&nbsp;total_tests: [actual count]<br/>
+        &nbsp;&nbsp;&nbsp;&nbsp;phase_statistics: { phase: { total: count }, ... }<br/>
+        <br/>
+        &nbsp;&nbsp;test_results: [ { test_id, phase, ... }, ... ]
+    </div>
+"""
+
+    def _generate_robustness_metrics_table(self):
+        """Generate robustness metrics definitions table"""
+        metrics = [
+            ["FIORE Score", "Failure-to-Information Ratio: (Crashes + Silent Failures) / Total Tests", "< 0.2 (Excellent), 0.2-0.5 (Good), > 0.5 (Poor)"],
+            ["Crash Rate", "Percentage of tests causing application crash", "< 5% (acceptable), < 2% (good)"],
+            ["Silent Failure Rate", "Percentage of errors not reported to user", "0% (critical for safety)"],
+            ["Error Detection Rate", "Percentage of errors properly detected and reported", "> 90% (good), 100% (excellent)"],
+            ["Data Integrity Rate", "Percentage of tests preserving data correctly", "> 95% (acceptable), 100% (excellent)"]
+        ]
         
         rows = ""
-        for error_code, stats in sorted(by_error.items()):
-            total = stats.get("total_tests", 0)
-            crashes = stats.get("crashes", 0)
-            crash_rate = stats.get("crash_rate", "0%")
-            silent = stats.get("silent_failures", 0)
-            silent_rate = stats.get("silent_failure_rate", "0%")
-            assessment = stats.get("assessment", "N/A")
-            
-            crash_class = "status-fail" if crashes > 0 else "status-pass"
-            silent_class = "status-fail" if float(silent_rate.rstrip('%')) > 20 else "status-warn" if float(silent_rate.rstrip('%')) > 5 else "status-pass"
-            
+        for metric, definition, target in metrics:
             rows += f"""
         <tr>
-            <td>{error_code}</td>
-            <td>{total}</td>
-            <td class="{crash_class}">{crashes}</td>
-            <td class="{crash_class}">{crash_rate}</td>
-            <td class="{silent_class}">{silent} ({silent_rate})</td>
-            <td>{assessment}</td>
+            <td>{metric}</td>
+            <td>{definition}</td>
+            <td>{target}</td>
         </tr>"""
         
         return f"""
-    <h2>Results by Error Type</h2>
+    <h2>Robustness Metrics</h2>
     <table>
         <tr>
-            <th>Error Code</th>
-            <th>Total Tests</th>
-            <th>Crashes</th>
-            <th>Crash Rate</th>
-            <th>Silent Failures</th>
-            <th>Assessment</th>
-        </tr>
-{rows}
+            <th>Metric</th>
+            <th>Definition</th>
+            <th>Target</th>
+        </tr>{rows}
     </table>
 """
-    
-    def _generate_critical_weaknesses(self):
-        """Generate critical weaknesses section"""
-        weaknesses = self.findings.get("critical_weaknesses", [])
+
+    def _generate_vulnerability_assessment(self):
+        """Generate vulnerability assessment by phase"""
+        return """
+    <h2>Vulnerability Assessment by Phase</h2>
+    <div class="metric">
+        <strong>Phase 1 (Baseline):</strong> Should show 0% crash rate, 100% success rate - validates normal operation<br/>
+        <br/>
+        <strong>Phase 2 (Errors):</strong> Tests if app detects and handles EIO (5), EAGAIN (11), EINTR (4), ENOMEM (12), ENOSPC (28)<br/>
+        <br/>
+        <strong>Phase 3 (Short I/O):</strong> Tests if app retries after incomplete read/write operations<br/>
+        <br/>
+        <strong>Phase 4 (Transient):</strong> Tests retry logic - should retry EAGAIN/EINTR errors<br/>
+        <br/>
+        <strong>Phase 5 (Cascading):</strong> Stress test - find breaking point under combined faults<br/>
+        <br/>
+        <strong>Phase 6 (Delayed Injection):</strong> Tests timeout handling and retry logic under 50ms latency<br/>
+        <br/>
+        <strong>Phase 7 (Silent Corruption):</strong> Tests if app detects data corruption via checksums
+    </div>
+"""
+
+    def _generate_fault_injection_models_table(self):
+        """Generate fault injection models summary table"""
+        fault_models = [
+            ["Delay", "xmp_read:569-572, xmp_write:638-642", "fi_delay_ms"],
+            ["Permanent Error", "xmp_read:575-580, xmp_write:644-650", "fi_permanent_write + fi_error_code"],
+            ["Transient Error", "xmp_read:582-590, xmp_write:652-658", "fi_transient_write_error_rate"],
+            ["Drop Writes", "xmp_write:660-665", "fi_drop_writes"],
+            ["Silent Corruption", "xmp_write:667-678", "fi_silent_corruption"],
+            ["Short I/O", "xmp_read:592-610, xmp_write:680-699", "fi_short_read_bytes, fi_short_write_bytes"]
+        ]
         
-        items = ""
-        for w in weaknesses:
-            items += f'        <li class="error">{w}</li>\n'
+        rows = ""
+        for fault_type, location, config_param in fault_models:
+            rows += f"""
+        <tr>
+            <td>{fault_type}</td>
+            <td>{location}</td>
+            <td>{config_param}</td>
+        </tr>"""
         
         return f"""
-    <h2>Critical Weaknesses</h2>
-    <ul>
-{items}    </ul>
+    <h2>Fault Injection Model Summary</h2>
+    <table>
+        <tr>
+            <th>Fault Type</th>
+            <th>Location (C code)</th>
+            <th>Config Parameter</th>
+        </tr>{rows}
+    </table>
 """
-    
-    def _generate_strengths(self):
-        """Generate strengths section"""
-        strengths = self.findings.get("strengths", [])
-        
-        if not strengths:
-            return """
-    <h2>Strengths</h2>
-    <ul>
-        <li class="warning">No significant strengths identified</li>
-    </ul>
-"""
-        
-        items = ""
-        for s in strengths:
-            items += f'        <li class="success">{s}</li>\n'
-        
-        return f"""
-    <h2>Strengths</h2>
-    <ul>
-{items}    </ul>
-"""
-    
+
     def _generate_recommendations(self):
-        """Generate recommendations section"""
-        recommendations = self.findings.get("recommendations", [])
-        
-        items = ""
-        for r in recommendations:
-            items += f'        <li>{r}</li>\n'
-        
-        return f"""
-    <h2>Recommendations</h2>
+        """Generate recommendations section based on 7-phase workflow"""
+        return """
+    <h2>Recommendations for Robustness Improvement</h2>
     <ol>
-{items}    </ol>
+        <li><strong>Implement retry logic</strong> for short read/write operations</li>
+        <li><strong>Add integrity checks</strong> (checksums, signatures) to detect silent corruption</li>
+        <li><strong>Improve error reporting</strong> and diagnostics for all error codes</li>
+        <li><strong>Handle transient errors</strong> (EAGAIN, EINTR) with proper retry-backoff</li>
+        <li><strong>Validate data integrity</strong> after all I/O operations</li>
+        <li><strong>Consider timeout handling</strong> for high-latency conditions</li>
+    </ol>
     
     <footer>
-        <p>Generated: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}</p>
-        <p>Test Results: {self.results_file}</p>
+        <p>Workflow Specification: ORCHESTRATION_WORKFLOW.md</p>
+        <p>Total Phases: 7 (baseline, errors, short_io, transient, cascading, delayed_injection, silent_corruption)</p>
+        <p>Total Configurations: 7 phase-specific JSON files in config/ directory</p>
+        <p>Total Output Files: 7 phase-specific results + test_results_merged.json + test_results.json</p>
     </footer>
 """
     
