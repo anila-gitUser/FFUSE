@@ -59,6 +59,10 @@ static int fi_delay_ms = 0;       // artificial delay
 static int fi_drop_writes = 0;    // int or boolean???
 bool fi_permanent_write = false;
 float fi_transient_write_error_rate = 0.0;
+bool fi_silent_corruption = false;
+static int fi_error_code = 0;     // specific error code to inject (0 = none)
+static int fi_short_read_bytes = 0;    // bytes to short reads by (0 = none)
+static int fi_short_write_bytes = 0;   // bytes to short writes by (0 = none)
 
 /* Simple JSON parser for fault injection config */
 static int parse_fault_injection_config(const char *config_path)
@@ -138,6 +142,36 @@ static int parse_fault_injection_config(const char *config_path)
 		sscanf(drop_key, "\"drop_writes\": %d", &fi_drop_writes);
 	}
 
+	/* Extract silent_corruption */
+	char *silent_key = strstr(fi_start, "\"silent_corruption\"");
+	if (silent_key) {
+		char *value_start = strchr(silent_key, ':');
+		if (value_start) {
+			while (*value_start && (*value_start == ':' || isspace(*value_start))) {
+				value_start++;
+			}
+			fi_silent_corruption = (strncmp(value_start, "true", 4) == 0);
+		}
+	}
+
+/* Extract error_code */
+	char *error_code_key = strstr(fi_start, "\"error_code\"");
+	if (error_code_key) {
+		sscanf(error_code_key, "\"error_code\": %d", &fi_error_code);
+	}
+
+	/* Extract short_read_bytes */
+	char *short_read_key = strstr(fi_start, "\"short_read_bytes\"");
+	if (short_read_key) {
+		sscanf(short_read_key, "\"short_read_bytes\": %d", &fi_short_read_bytes);
+	}
+
+	/* Extract short_write_bytes */
+	char *short_write_key = strstr(fi_start, "\"short_write_bytes\"");
+	if (short_write_key) {
+		sscanf(short_write_key, "\"short_write_bytes\": %d", &fi_short_write_bytes);
+	}
+
 	free(buf);
 	fprintf(stderr, "Loaded fault injection config from %s\n", config_path);
 	return 0;
@@ -193,16 +227,24 @@ static void fi_init(void)
 	// 	fi_drop_writes = atoi(getenv("FI_DROP_WRITES"));
 	// }
 
-	fprintf(stderr,
+fprintf(stderr,
 	"Fault Injection settings:\n"
 	"  FI_DELAY_MS=%d\n"
-    "  FI_FAIL_RATE=%d\n"
-    "  FI_DROP_WRITES=%s\n"
-    "  FI_TRANSIENT_WRITE_ERROR_RATE=%.3f\n",
+     "  FI_FAIL_RATE=%d\n"
+     "  FI_DROP_WRITES=%s\n"
+     "  FI_TRANSIENT_WRITE_ERROR_RATE=%.3f\n"
+     "  FI_SILENT_CORRUPTION=%s\n"
+     "  FI_ERROR_CODE=%d\n"
+     "  FI_SHORT_READ_BYTES=%d\n"
+     "  FI_SHORT_WRITE_BYTES=%d\n",
 	fi_delay_ms,
-    fi_fail_rate,
-    fi_drop_writes ? "true" : "false",
-    fi_transient_write_error_rate);
+	fi_fail_rate,
+	fi_drop_writes ? "true" : "false",
+	fi_transient_write_error_rate,
+	fi_silent_corruption ? "true" : "false",
+	fi_error_code,
+	fi_short_read_bytes,
+	fi_short_write_bytes);
 }
 
 
@@ -530,23 +572,42 @@ static int xmp_read(const char *path, char *buf, size_t size, off_t offset,
 	}
 
 	// FI: Fail read permanently
-	if (fi_permanent_write && should_fail_permanent_write()) {
-		fprintf(stderr, "[FI] READ FAILED: EIO\n");
+	if (fi_permanent_write && (fi_error_code > 0 || should_fail_permanent_write())) {
+		int error_to_return = fi_error_code > 0 ? fi_error_code : EIO;
+		fprintf(stderr, "[FI] READ FAILED: %d\n", error_to_return);
 		if(fi == NULL) close(fd);
-		return -EIO;
+		return -error_to_return;
 	}
 
 	// FI: Transient read errors
 	if (fi_transient_write_error_rate > 0 &&
 		should_fail_transient_write_error(fi_transient_write_error_rate)) {
-		fprintf(stderr, "[FI] TRANSIENT READ ERROR: EIO\n");
+		int error_to_return = fi_error_code > 0 ? fi_error_code : EIO;
+		fprintf(stderr, "[FI] TRANSIENT READ ERROR: %d\n", error_to_return);
 		if(fi == NULL) close(fd);
-		return -EIO;
+		return -error_to_return;
 	}
 
-	res = pread(fd, buf, size, offset);
-	if (res == -1)
-		res = -errno;
+	// FI: Short read - return fewer bytes than requested
+	if (fi_short_read_bytes > 0 && (int)size > fi_short_read_bytes) {
+		// Read the actual amount, then return less than requested
+		res = pread(fd, buf, size, offset);
+		if (res == -1) {
+			res = -errno;
+		} else {
+			// Return fewer bytes than we actually read
+			int short_size = res - fi_short_read_bytes;
+			if (short_size < 0)
+				short_size = 0;
+			fprintf(stderr, "[FI] SHORT READ: requested=%zu, read=%d, returning=%d (short by=%d bytes)\n",
+				size, res, short_size, fi_short_read_bytes);
+			res = short_size;
+		}
+	} else {
+		res = pread(fd, buf, size, offset);
+		if (res == -1)
+			res = -errno;
+	}
 
 	if(fi == NULL)
 		close(fd);
@@ -582,16 +643,18 @@ static int xmp_write(const char *path, const char *buf, size_t size,
 	
 	// FI: Permanent write failure
 	if (fi_permanent_write &&
-		should_fail_permanent_write()) {
-			fprintf(stderr, "[FI] permanent write fault injected\n");
-			return -EIO;
+		(fi_error_code > 0 || should_fail_permanent_write())) {
+			int error_to_return = fi_error_code > 0 ? fi_error_code : EIO;
+			fprintf(stderr, "[FI] permanent write fault injected: %d\n", error_to_return);
+			return -error_to_return;
 		}
 
 	// FI: Transient faults
 	if (fi_transient_write_error_rate > 0 &&
 		should_fail_transient_write_error(fi_transient_write_error_rate)) {
-			fprintf(stderr, "[FI] transient write error: EIO\n");
-			return -EIO;
+			int error_to_return = fi_error_code > 0 ? fi_error_code : EIO;
+			fprintf(stderr, "[FI] transient write error: %d\n", error_to_return);
+			return -error_to_return;
 		}
 
 	// FI: Drop writes
@@ -601,8 +664,8 @@ static int xmp_write(const char *path, const char *buf, size_t size,
        		 return size;   // lie: report success
    	 }
 
-	// FI: HDF5-specific corruption (if file is .h5)
-	if (strstr(path, ".h5") != NULL) {
+	// FI: HDF5-specific corruption (if file is .h5) - only in Phase 5 and 7
+	if (fi_silent_corruption && strstr(path, ".h5") != NULL) {
 		fault_config_t hdf5_config = {
 			.type = FAULT_DATA,
 			.offset = 100 + (rand() % 1000),
@@ -614,9 +677,26 @@ static int xmp_write(const char *path, const char *buf, size_t size,
 		}
 	}
 
-	res = pwrite(fd, buf, size, offset);
-	if (res == -1)
-		res = -errno;
+	// FI: Short write - report writing fewer bytes than requested
+	if (fi_short_write_bytes > 0 && (int)size > fi_short_write_bytes) {
+		// Actually write all the data, but report less
+		res = pwrite(fd, buf, size, offset);
+		if (res == -1) {
+			res = -errno;
+		} else {
+			// Report writing fewer bytes than we actually wrote
+			int short_size = res - fi_short_write_bytes;
+			if (short_size < 0)
+				short_size = 0;
+			fprintf(stderr, "[FI] SHORT WRITE: requested=%zu, wrote=%d, returning=%d (short by=%d bytes)\n",
+				size, res, short_size, fi_short_write_bytes);
+			res = short_size;
+		}
+	} else {
+		res = pwrite(fd, buf, size, offset);
+		if (res == -1)
+			res = -errno;
+	}
 
 	if(fi == NULL)
 		close(fd);

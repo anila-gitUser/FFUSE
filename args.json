@@ -1,5 +1,5 @@
 {
-  "description": "Testing transient write errors ONLY",
+  "description": "PHASE 7: Silent Bit Corruption - Data corruption without error reporting; tests data integrity checks",
   "fuse_args": [
     "--foreground",
     "-o",
@@ -7,11 +7,11 @@
     "/home/anila/fuse_test/mount"
   ],
   "fault_injection": {
-    "delay_ms": 0,
+    "delay_ms": 2,
     "fail_rate": 0,
-    "transient_write_error_rate": 0.1,
+    "transient_write_error_rate": 0.0,
     "permanent_write": false,
-    "drop_writes": false,
-    "silent_corruption": false
+    "drop_writes": 0,
+    "silent_corruption": true
   }
 }

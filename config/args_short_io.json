@@ -1,0 +1,19 @@
+{
+  "description": "SHORT I/O: Return fewer bytes than requested (partial read/write)",
+  "fuse_args": [
+    "--foreground",
+    "-o",
+    "allow_other",
+    "/home/anila/fuse_test/mount"
+  ],
+  "fault_injection": {
+    "delay_ms": 0,
+    "fail_rate": 0,
+    "transient_write_error_rate": 0.0,
+    "permanent_write": false,
+    "drop_writes": false,
+    "silent_corruption": false,
+    "short_read_bytes": 512,
+    "short_write_bytes": 512
+  }
+}

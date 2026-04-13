@@ -1,0 +1,17 @@
+{
+  "description": "PHASE 5+: Cascading/repeated faults - multiple simultaneous error modes",
+  "fuse_args": [
+    "--foreground",
+    "-o",
+    "allow_other",
+    "/home/anila/fuse_test/mount"
+  ],
+  "fault_injection": {
+    "delay_ms": 5,
+    "fail_rate": 15,
+    "transient_write_error_rate": 0.08,
+    "permanent_write": false,
+    "drop_writes": 1,
+    "silent_corruption": true
+  }
+}

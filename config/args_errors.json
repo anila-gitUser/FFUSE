@@ -1,0 +1,18 @@
+{
+  "description": "PHASE 2: Single error code injection - test individual POSIX errors",
+  "fuse_args": [
+    "--foreground",
+    "-o",
+    "allow_other",
+    "/home/anila/fuse_test/mount"
+  ],
+  "fault_injection": {
+    "delay_ms": 0,
+    "fail_rate": 0,
+    "transient_write_error_rate": 0.0,
+    "permanent_write": true,
+    "drop_writes": false,
+    "silent_corruption": false,
+    "error_code": 0
+  }
+}

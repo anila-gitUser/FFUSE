@@ -1,0 +1,17 @@
+{
+  "description": "PHASE 6: Delayed Fault Injection - Faults introduced with time delays and cumulative I/O stress",
+  "fuse_args": [
+    "--foreground",
+    "-o",
+    "allow_other",
+    "/home/anila/fuse_test/mount"
+  ],
+  "fault_injection": {
+    "delay_ms": 50,
+    "fail_rate": 8,
+    "transient_write_error_rate": 0.12,
+    "permanent_write": false,
+    "drop_writes": 0,
+    "silent_corruption": false
+  }
+}
