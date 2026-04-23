@@ -21,22 +21,32 @@ class HTMLReportGenerator:
         self.findings = {}
         self.all_results = []
         self.merged_results = {}
+        self.robustness_metrics = {}
         
         self.load_data()
+        self.calculate_metrics()
     
     def load_data(self):
         """Load all phase-specific data files"""
+        # Phase names in merged results directly match config names
         self.phases = ["baseline", "errors", "short_io", "transient", "cascading", "delayed_injection", "silent_corruption"]
         
+        # Load merged results first (contains all data)
+        merged_file = self.results_dir / "test_results.json"
+        if merged_file.exists():
+            with open(merged_file) as f:
+                data = json.load(f)
+                if isinstance(data, dict) and "test_results" in data:
+                    self.all_results.extend(data["test_results"])
+                elif isinstance(data, list):
+                    self.all_results.extend(data)
+        
+        # Also load phase-specific files for reference
         for phase in self.phases:
             phase_file = self.results_dir / f"test_results_{phase}.json"
             if phase_file.exists():
                 with open(phase_file) as f:
                     self.phase_data[phase] = json.load(f)
-                    if isinstance(self.phase_data[phase], dict) and "test_results" in self.phase_data[phase]:
-                        self.all_results.extend(self.phase_data[phase]["test_results"])
-                    else:
-                        self.all_results.extend(self.phase_data[phase])
         
         merged_file = self.results_dir / "test_results_merged.json"
         if merged_file.exists():
@@ -46,6 +56,45 @@ class HTMLReportGenerator:
         if self.findings_file.exists():
             with open(self.findings_file) as f:
                 self.findings = json.load(f)
+    
+def calculate_metrics(self):
+        """Calculate robustness metrics from test results"""
+        if not self.all_results:
+            return
+        
+        total_tests = len(self.all_results)
+        crashes = sum(1 for r in self.all_results if r.get("application_crashed", False))
+        silent_failures = sum(1 for r in self.all_results if r.get("silent_failure", False))
+        error_reported = sum(1 for r in self.all_results if r.get("error_reported", False))
+        
+        # Calculate actual data integrity only for tests with hash verification
+        # Data integrity is meaningful only when we can compare hashes
+        hash_verified_tests = [r for r in self.all_results if r.get("baseline_hash") and r.get("result_hash")]
+        if hash_verified_tests:
+            data_integrity_verified = sum(1 for r in hash_verified_tests if not r.get("hash_mismatch", False))
+            data_integrity_rate = f"{data_integrity_verified/len(hash_verified_tests)*100:.1f}%" if len(hash_verified_tests) > 0 else "0%"
+        else:
+            data_integrity_verified = 0
+            data_integrity_rate = "N/A"
+        
+        # Operation success rate (all tests where h5dump completed)
+        operation_success = sum(1 for r in self.all_results if r.get("data_integrity_ok", False))
+        operation_success_rate = f"{operation_success/total_tests*100:.1f}%" if total_tests > 0 else "0%"
+        
+        self.robustness_metrics = {
+            "total_tests": total_tests,
+            "crashes": crashes,
+            "crash_rate": f"{crashes/total_tests*100:.1f}%" if total_tests > 0 else "0%",
+            "silent_failures": silent_failures,
+            "silent_failure_rate": f"{silent_failures/total_tests*100:.1f}%" if total_tests > 0 else "0%",
+            "data_integrity_verified": data_integrity_verified,
+            "hash_verified_tests": len(hash_verified_tests),
+            "data_integrity_rate": data_integrity_rate,
+            "operation_success": operation_success,
+            "operation_success_rate": operation_success_rate,
+            "error_reported": error_reported,
+            "error_detection_rate": f"{error_reported/total_tests*100:.1f}%" if total_tests > 0 else "0"
+        }
     
     def generate_html(self):
         """Generate HTML report matching ORCHESTRATION_WORKFLOW.md specification"""
@@ -81,6 +130,9 @@ class HTMLReportGenerator:
 
         html += self._generate_executive_summary()
         html += self._generate_phase_overview()
+        html += self._generate_actual_robustness_metrics()
+        html += self._generate_weaknesses_section()
+        html += self._generate_actual_phase_results()
         html += self._generate_phase_detail_sections()
         html += self._generate_expected_test_counts()
         html += self._generate_merged_results_structure()
@@ -96,12 +148,43 @@ class HTMLReportGenerator:
         """Generate executive summary section"""
         total_tests = len(self.all_results)
         total_phases = len(self.phase_data)
+        metrics = self.robustness_metrics
+        
+        # Handle data integrity rate that might be "N/A"
+        integrity_rate = metrics.get('data_integrity_rate', 'N/A')
+        if integrity_rate != 'N/A':
+            integrity_color = 'error' if float(integrity_rate.rstrip('%')) < 95 else 'success'
+            integrity_display = f'{integrity_rate} ({metrics.get("data_integrity_verified", 0)}/{metrics.get("hash_verified_tests", 0)} verified)'
+        else:
+            integrity_color = 'warning'
+            integrity_display = 'N/A (no hash verification)'
+        
+        # Handle crash rate color
+        crash_rate = metrics.get('crash_rate', '0%')
+        crash_color = 'error' if float(crash_rate.rstrip('%')) > 5 else 'success'
+        
+        # Handle silent failure rate color
+        silent_rate = metrics.get('silent_failure_rate', '0%')
+        if float(silent_rate.rstrip('%')) > 10:
+            silent_color = 'error'
+        elif float(silent_rate.rstrip('%')) > 0:
+            silent_color = 'warning'
+        else:
+            silent_color = 'success'
+        
+        # Handle error detection rate color
+        error_rate = metrics.get('error_detection_rate', '0%')
+        error_color = 'warning' if float(error_rate.rstrip('%')) < 90 else 'success'
         
         return f"""
     <h2>Executive Summary</h2>
     <div class="metric">
         <strong>Total Phases:</strong> {total_phases}<br/>
-        <strong>Total Tests:</strong> {total_tests} (approximately 120-480 based on iterations)<br/>
+        <strong>Total Tests:</strong> {total_tests}<br/>
+        <strong>Crash Rate:</strong> <span class="{crash_color}">{crash_rate}</span><br/>
+        <strong>Silent Failure Rate:</strong> <span class="{silent_color}">{silent_rate}</span><br/>
+        <strong>Data Integrity:</strong> <span class="{integrity_color}">{integrity_display}</span><br/>
+        <strong>Error Detection:</strong> <span class="{error_color}">{error_rate}</span><br/>
         <strong>Test Workflow:</strong> Phase-specific configuration with FUSE mount/unmount cycle<br/>
         <strong>Output Files:</strong> {total_phases} phase-specific JSON files + merged results
     </div>
@@ -111,6 +194,119 @@ class HTMLReportGenerator:
         """Generate test phases overview header"""
         return """
     <h2>Test Phases Overview</h2>
+"""
+    
+    def _generate_actual_robustness_metrics(self):
+        """Generate actual robustness metrics from test results"""
+        if not self.robustness_metrics:
+            return ""
+        
+        metrics = self.robustness_metrics
+        
+        # Calculate FIORE score
+        failures_without_info = sum(
+            1 for r in self.all_results 
+            if r.get("application_crashed", False) and not r.get("error_reported", False)
+        )
+        fiore_score = failures_without_info / metrics["total_tests"] if metrics["total_tests"] > 0 else 0
+        
+        return f"""
+    <h2>Actual Robustness Metrics</h2>
+    <div class="metric">
+        <strong>FIORE Score:</strong> {fiore_score:.2f}<br/>
+        <strong>Crash Rate:</strong> {metrics['crash_rate']}<br/>
+        <strong>Silent Failure Rate:</strong> {metrics['silent_failure_rate']}<br/>
+        <strong>Data Integrity Rate:</strong> {metrics['data_integrity_rate']}<br/>
+        <strong>Error Detection Rate:</strong> {metrics['error_detection_rate']}
+    </div>
+"""
+    
+    def _generate_weaknesses_section(self):
+        """Generate critical weaknesses section from actual data"""
+        weaknesses = []
+        metrics = self.robustness_metrics
+        
+        crash_rate = float(metrics.get("crash_rate", "0%").rstrip("%"))
+        if crash_rate > 5:
+            weaknesses.append(f"HIGH CRASH RATE ({crash_rate:.1f}%) - Application is fragile")
+        elif crash_rate > 0:
+            weaknesses.append(f"Some crashes present ({crash_rate:.1f}%)")
+        
+        silent_rate = float(metrics.get("silent_failure_rate", "0%").rstrip("%"))
+        if silent_rate > 20:
+            weaknesses.append(f"SILENT FAILURES ({silent_rate:.1f}%) - Data may be corrupted without warning")
+        elif silent_rate > 0:
+            weaknesses.append(f"Silent failures detected ({silent_rate:.1f}%)")
+        
+        if not weaknesses:
+            weaknesses.append("No critical issues detected")
+        
+        weakness_html = ""
+        for w in weaknesses:
+            if "HIGH" in w or "SILENT" in w:
+                weakness_html += f'        <li class="error">{w}</li>\n'
+            else:
+                weakness_html += f'        <li class="warning">{w}</li>\n'
+        
+        return f"""
+    <h2>Critical Weaknesses</h2>
+    <ul>
+{weakness_html}    </ul>
+"""
+
+    def _generate_actual_phase_results(self):
+        """Generate actual results by phase"""
+        phase_stats = {}
+        
+        for result in self.all_results:
+            phase = result.get("phase", "unknown")
+            
+            if phase not in phase_stats:
+                phase_stats[phase] = {
+                    "total": 0,
+                    "crashes": 0,
+                    "silent_failures": 0,
+                    "data_ok": 0
+                }
+            
+            stats = phase_stats[phase]
+            stats["total"] += 1
+            if result.get("application_crashed", False):
+                stats["crashes"] += 1
+            if result.get("silent_failure", False):
+                stats["silent_failures"] += 1
+            if result.get("data_integrity_ok", False):
+                stats["data_ok"] += 1
+        
+        rows = ""
+        for phase in sorted(phase_stats.keys()):
+            stats = phase_stats[phase]
+            crash_rate = stats["crashes"] / stats["total"] * 100 if stats["total"] > 0 else 0
+            data_rate = stats["data_ok"] / stats["total"] * 100 if stats["total"] > 0 else 0
+            silent_rate = stats["silent_failures"] / stats["total"] * 100 if stats["total"] > 0 else 0
+            
+            rows += f"""
+        <tr>
+            <td>{phase}</td>
+            <td>{stats['total']}</td>
+            <td>{stats['crashes']}</td>
+            <td>{crash_rate:.1f}%</td>
+            <td>{stats['data_ok']}/{stats['total']} ({data_rate:.1f}%)</td>
+            <td>{stats['silent_failures']} ({silent_rate:.1f}%)</td>
+        </tr>"""
+        
+        return f"""
+    <h2>Actual Results by Test Phase</h2>
+    <table>
+        <tr>
+            <th>Phase</th>
+            <th>Total Tests</th>
+            <th>Crashes</th>
+            <th>Crash Rate</th>
+            <th>Data Integrity</th>
+            <th>Silent Failures</th>
+        </tr>{rows}
+    </table>
 """
 
     def _generate_phase_detail_sections(self):
@@ -174,9 +370,17 @@ class HTMLReportGenerator:
             if isinstance(self.phase_data.get(phase), dict) and "test_results" in self.phase_data[phase]:
                 test_count = len(self.phase_data[phase]["test_results"])
             
+            # Calculate actual metrics for this phase
+            phase_results = [r for r in self.all_results if r.get("phase") == phase]
+            crashes = sum(1 for r in phase_results if r.get("application_crashed", False))
+            silent = sum(1 for r in phase_results if r.get("silent_failure", False))
+            data_ok = sum(1 for r in phase_results if r.get("data_integrity_ok", False))
+            crash_rate = crashes / len(phase_results) * 100 if phase_results else 0
+            
             html += f"""
     <h3>Phase {self.phases.index(phase) + 1}: {phase.replace('_', ' ').title()}</h3>
     <div class="metric">
+        <strong>Tests Executed:</strong> {len(phase_results)}<br/>
         <strong>Config:</strong> config/args_{phase}.json<br/>
         <strong>Description:</strong> {config['description']}<br/>
         <strong>Focus:</strong> {config['focus']}<br/>
@@ -186,6 +390,7 @@ class HTMLReportGenerator:
         {f"<strong>Fault Models:</strong> {config['fault_models']}<br/>" if 'fault_models' in config else ""}
         {f"<strong>Detection:</strong> {config['detection']}<br/>" if 'detection' in config else ""}
         <strong>Output:</strong> test_results_{phase}.json<br/>
+        <strong>Actual Results:</strong> {crashes} crashes ({crash_rate:.1f}%), {silent} silent failures, {data_ok}/{len(phase_results)} data integrity OK<br/>
         <strong>Key Metrics:</strong> {config['key_metrics']}
     </div>
 """
@@ -326,22 +531,67 @@ class HTMLReportGenerator:
 
     def _generate_recommendations(self):
         """Generate recommendations section based on 7-phase workflow"""
-        return """
+        # Analyze actual findings for recommendations
+        recommendations = []
+        
+        metrics = self.robustness_metrics
+        crash_rate = float(metrics.get("crash_rate", "0%").rstrip("%"))
+        silent_rate = float(metrics.get("silent_failure_rate", "0%").rstrip("%"))
+        detection_rate = float(metrics.get("error_detection_rate", "0%").rstrip("%"))
+        
+        # Check specific error handling issues
+        error_handling = self.findings.get("research_questions", {}).get("Q4_working_conditions", {}).get("by_error_type", {})
+        
+        if crash_rate > 5:
+            recommendations.append(f"<strong>Investigate crash handling</strong> - High crash rate ({crash_rate:.1f}%) requires immediate attention")
+        
+        if silent_rate > 20:
+            recommendations.append(f"<strong>Add integrity checks</strong> (checksums, signatures) to detect silent corruption - {silent_rate:.1f}% silent failures detected")
+        elif silent_rate > 0:
+            recommendations.append("<strong>Add integrity checks</strong> (checksums, signatures) to detect silent corruption")
+        
+        if detection_rate < 90:
+            recommendations.append(f"<strong>Improve error reporting</strong> and diagnostics - Current detection rate only {detection_rate:.1f}%")
+        
+        # Check specific error codes
+        for error_name, stats in error_handling.items():
+            if isinstance(stats, dict):
+                crash_rate_err = float(stats.get("crash_rate", "0%").rstrip("%"))
+                if crash_rate_err > 50:
+                    recommendations.append(f"<strong>Implement proper error handling</strong> for {error_name} - {crash_rate_err:.1f}% crash rate")
+                
+                silent_rate_err = float(stats.get("silent_failure_rate", "0%").rstrip("%"))
+                if silent_rate_err > 50:
+                    recommendations.append(f"<strong>Fix silent failure handling</strong> for {error_name} - {silent_rate_err:.1f}% silent failures")
+        
+        # Check short I/O handling
+        short_io = self.findings.get("research_questions", {}).get("Q5_short_io", {})
+        retry_rate = float(short_io.get("retry_rate", "0%").rstrip("%"))
+        if retry_rate < 50:
+            recommendations.append("<strong>Implement retry logic</strong> for short read/write operations")
+        
+        # Add general recommendations if not covered
+        if len(recommendations) < 4:
+            recommendations.append("<strong>Handle transient errors</strong> (EAGAIN, EINTR) with proper retry-backoff")
+            recommendations.append("<strong>Validate data integrity</strong> after all I/O operations")
+            recommendations.append("<strong>Consider timeout handling</strong> for high-latency conditions")
+        
+        rec_list = "\\n".join([f"        <li>{rec}</li>" for rec in recommendations])
+        
+        generated_time = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        
+        return f"""
     <h2>Recommendations for Robustness Improvement</h2>
     <ol>
-        <li><strong>Implement retry logic</strong> for short read/write operations</li>
-        <li><strong>Add integrity checks</strong> (checksums, signatures) to detect silent corruption</li>
-        <li><strong>Improve error reporting</strong> and diagnostics for all error codes</li>
-        <li><strong>Handle transient errors</strong> (EAGAIN, EINTR) with proper retry-backoff</li>
-        <li><strong>Validate data integrity</strong> after all I/O operations</li>
-        <li><strong>Consider timeout handling</strong> for high-latency conditions</li>
+{rec_list}
     </ol>
     
     <footer>
+        <p>Generated: {generated_time}</p>
         <p>Workflow Specification: ORCHESTRATION_WORKFLOW.md</p>
-        <p>Total Phases: 7 (baseline, errors, short_io, transient, cascading, delayed_injection, silent_corruption)</p>
-        <p>Total Configurations: 7 phase-specific JSON files in config/ directory</p>
-        <p>Total Output Files: 7 phase-specific results + test_results_merged.json + test_results.json</p>
+        <p>Total Phases: {len(self.phase_data)} (baseline, errors, short_io, transient, cascading, delayed_injection, silent_corruption)</p>
+        <p>Total Configurations: {len(self.phase_data)} phase-specific JSON files in config/ directory</p>
+        <p>Total Output Files: {len(self.phase_data)} phase-specific results + test_results_merged.json + test_results.json</p>
     </footer>
 """
     
