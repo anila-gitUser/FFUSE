@@ -44,6 +44,7 @@
 #include <errno.h>
 #include <sys/time.h>
 #include <ctype.h>
+#include <signal.h>
 #ifdef HAVE_SETXATTR
 #include <sys/xattr.h>
 #endif
@@ -178,14 +179,35 @@ static int parse_fault_injection_config(const char *config_path)
 }
 
 static char startup_cwd[PATH_MAX] = "";
+static char active_config_path[PATH_MAX] = "";
+
+static void sighup_handler(int sig)
+{
+	(void)sig;  // Unused parameter
+	
+	fprintf(stderr, "\n[SIGHUP] Reloading fault injection configuration from %s\n", active_config_path[0] ? active_config_path : "config/args_baseline.json");
+	
+	if (parse_fault_injection_config(active_config_path[0] ? active_config_path : "config/args_baseline.json") == 0) {
+		fprintf(stderr, "[SIGHUP] Configuration reloaded successfully\n");
+	} else {
+		fprintf(stderr, "[SIGHUP] Failed to reload configuration\n");
+	}
+}
 
 static void fi_init(void)
 {
+	struct sigaction sa;
+	
+	sa.sa_handler = sighup_handler;
+	sigemptyset(&sa.sa_mask);
+	sa.sa_flags = SA_RESTART;
+	sigaction(SIGHUP, &sa, NULL);
+	
 	char startup_args[PATH_MAX] = "";
 	/* build startup_args safely */
-	size_t needed = strlen(startup_cwd) + 1 + strlen("args.json"); /* +1 for '/' */
+	size_t needed = strlen(startup_cwd) + 1 + strlen("config/args_baseline.json"); /* +1 for '/' */
 	if (needed < sizeof(startup_args)) {
-		int ret = snprintf(startup_args, sizeof(startup_args), "%s/args.json", startup_cwd);
+		int ret = snprintf(startup_args, sizeof(startup_args), "%s/config/args_baseline.json", startup_cwd);
 		if (ret < 0 || (size_t)ret >= sizeof(startup_args)) {
 			/* snprintf failed or truncated unexpectedly; treat as not found */
 			startup_args[0] = '\0';
@@ -195,10 +217,12 @@ static void fi_init(void)
 		startup_args[0] = '\0';
 	}
 
+	const char *env_config = getenv("FI_CONFIG_PATH");
+	
 	const char *config_paths[] = {
+		env_config ? env_config : NULL,
 		startup_args[0] ? startup_args : NULL,
-		"args.json",                                 // current dir (relative)
-		//"/home/anila/libfuse/example/args.json",       // fallback
+		"config/args_baseline.json",                 // default configuration
 		NULL
 	};
 
@@ -206,8 +230,17 @@ static void fi_init(void)
 		if (config_paths[i] == NULL)
 			continue;
 		if (parse_fault_injection_config(config_paths[i]) == 0) {
+			strncpy(active_config_path, config_paths[i], sizeof(active_config_path) - 1);
+			active_config_path[sizeof(active_config_path) - 1] = '\0';
 			break;  // Successfully loaded, stop searching
 		}
+	}
+
+	if (active_config_path[0] == '\0') {
+		strncpy(active_config_path, "config/args_baseline.json", sizeof(active_config_path) - 1);
+		active_config_path[sizeof(active_config_path) - 1] = '\0';
+	} else {
+		fprintf(stderr, "Setting active config path to: %s\n", active_config_path);
 	}
 
 	// /* Environment variables override config file */
@@ -571,10 +604,18 @@ static int xmp_read(const char *path, char *buf, size_t size, off_t offset,
 		maybe_delay();
 	}
 
-	// FI: Fail read permanently
-	if (fi_permanent_write && (fi_error_code > 0 || should_fail_permanent_write())) {
-		int error_to_return = fi_error_code > 0 ? fi_error_code : EIO;
-		fprintf(stderr, "[FI] READ FAILED: %d\n", error_to_return);
+	// FI: Specific error code injection if set
+	if (fi_error_code > 0) {
+		fprintf(stderr, "[FI] INJECTING ERROR CODE: %d (EIO=%d, EAGAIN=%d, EINTR=%d, ENOMEM=%d, ENOSPC=%d)\n",
+			fi_error_code, EIO, EAGAIN, EINTR, ENOMEM, ENOSPC);
+		if(fi == NULL) close(fd);
+		return -fi_error_code;
+	}
+
+	// FI: Fail read permanently on fail_rate
+	if (fi_fail_rate > 0 && should_fail_permanent_write()) {
+		int error_to_return = EIO;
+		fprintf(stderr, "[FI] READ FAILED: %d (fail_rate=%d%%)\n", error_to_return, fi_fail_rate);
 		if(fi == NULL) close(fd);
 		return -error_to_return;
 	}
@@ -582,8 +623,8 @@ static int xmp_read(const char *path, char *buf, size_t size, off_t offset,
 	// FI: Transient read errors
 	if (fi_transient_write_error_rate > 0 &&
 		should_fail_transient_write_error(fi_transient_write_error_rate)) {
-		int error_to_return = fi_error_code > 0 ? fi_error_code : EIO;
-		fprintf(stderr, "[FI] TRANSIENT READ ERROR: %d\n", error_to_return);
+		int error_to_return = EINTR;  // Use EINTR for transient errors
+		fprintf(stderr, "[FI] TRANSIENT READ ERROR: %d (rate=%.3f)\n", error_to_return, fi_transient_write_error_rate);
 		if(fi == NULL) close(fd);
 		return -error_to_return;
 	}
@@ -607,6 +648,38 @@ static int xmp_read(const char *path, char *buf, size_t size, off_t offset,
 		res = pread(fd, buf, size, offset);
 		if (res == -1)
 			res = -errno;
+	}
+
+	// FI: Silent data corruption - corrupt file on disk (if file is .h5)
+	if (fi_silent_corruption && res > 0 && strstr(path, ".h5") != NULL) {
+		if (rand() % 100 < 100) {  // 100% chance for testing
+			// Corrupt bytes in the backing file, not just the buffer
+			off_t file_corrupt_offset = offset + 10 + (rand() % (res > 20 ? res - 20 : 10));
+			unsigned int num_bytes = 1 + (rand() % 4);  // 1-4 bytes
+			unsigned char bad_data[] = {0xDE, 0xAD, 0xBE, 0xEF};
+			
+			// Write corruption to the backing file
+			lseek(fd, file_corrupt_offset, SEEK_SET);
+			size_t written = write(fd, bad_data, num_bytes);
+			
+			if (written > 0) {
+				fprintf(stderr, "[FI] SILENT CORRUPTION: corrupted %zu bytes at file offset %ld (read offset=%lu, read res=%d)\n",
+					written, (long)file_corrupt_offset, (unsigned long)offset, res);
+				
+				// Update the buffer to match the corruption we just wrote
+				if (file_corrupt_offset >= offset && 
+				    file_corrupt_offset < (off_t)(offset + res)) {
+					unsigned int buf_offset = file_corrupt_offset - offset;
+					unsigned int bytes_in_buffer = num_bytes;
+					if (buf_offset + bytes_in_buffer > (unsigned int)res)
+						bytes_in_buffer = res - buf_offset;
+					
+					for (unsigned int i = 0; i < bytes_in_buffer && i < 4; i++) {
+						((unsigned char*)buf)[buf_offset + i] = bad_data[i];
+					}
+				}
+			}
+		}
 	}
 
 	if(fi == NULL)
@@ -639,23 +712,32 @@ static int xmp_write(const char *path, const char *buf, size_t size,
 		fprintf(stderr, "[FI] Going to add delay \n");
 		maybe_delay();
 		fprintf(stderr, "[FI] delay added \n");
+}
+
+	// FI: Specific error code injection if set
+	if (fi_error_code > 0) {
+		fprintf(stderr, "[FI] INJECTING WRITE ERROR CODE: %d (EIO=%d, EAGAIN=%d, EINTR=%d, ENOMEM=%d, ENOSPC=%d)\n",
+			fi_error_code, EIO, EAGAIN, EINTR, ENOMEM, ENOSPC);
+		close(fd);
+		return -fi_error_code;
 	}
-	
+
 	// FI: Permanent write failure
-	if (fi_permanent_write &&
-		(fi_error_code > 0 || should_fail_permanent_write())) {
-			int error_to_return = fi_error_code > 0 ? fi_error_code : EIO;
-			fprintf(stderr, "[FI] permanent write fault injected: %d\n", error_to_return);
-			return -error_to_return;
-		}
+	if (fi_fail_rate > 0 && should_fail_permanent_write()) {
+		int error_to_return = EIO;
+		fprintf(stderr, "[FI] permanent write fault injected: %d (fail_rate=%d%%)\n", error_to_return, fi_fail_rate);
+		close(fd);
+		return -error_to_return;
+	}
 
 	// FI: Transient faults
 	if (fi_transient_write_error_rate > 0 &&
 		should_fail_transient_write_error(fi_transient_write_error_rate)) {
-			int error_to_return = fi_error_code > 0 ? fi_error_code : EIO;
-			fprintf(stderr, "[FI] transient write error: %d\n", error_to_return);
-			return -error_to_return;
-		}
+		int error_to_return = EAGAIN;  // Use EAGAIN for transient write errors
+		fprintf(stderr, "[FI] transient write error: %d (rate=%.3f)\n", error_to_return, fi_transient_write_error_rate);
+		close(fd);
+		return -error_to_return;
+	}
 
 	// FI: Drop writes
    	 if (fi_drop_writes &&

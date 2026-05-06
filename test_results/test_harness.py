@@ -15,6 +15,7 @@ import subprocess
 import time
 import sys
 import os
+import signal
 from pathlib import Path
 from datetime import datetime
 from dataclasses import dataclass, asdict
@@ -65,7 +66,30 @@ class TestHarness:
         
         self.test_results: List[TestResult] = []
         self.baseline_hash = None
-    
+
+    def reload_fuse_config(self) -> None:
+        """Send SIGHUP to FUSE to reload configuration"""
+        try:
+            result = subprocess.run(
+                ["pgrep", "-f", "passthrough"],
+                capture_output=True,
+                text=True
+            )
+            
+            if result.returncode == 0 and result.stdout.strip():
+                pids = result.stdout.strip().split('\n')
+                for pid in pids:
+                    try:
+                        os.kill(int(pid), signal.SIGHUP)
+                        print(f"[CONFIG] Sent SIGHUP to FUSE process (PID: {pid})")
+                        time.sleep(0.1)
+                    except ProcessLookupError:
+                        pass  # Process may have terminated
+            else:
+                print("[WARN] No FUSE process found to reload config")
+        except Exception as e:
+            print(f"[WARN] Failed to reload FUSE config: {e}")
+
     def compute_file_hash(self, filepath: str) -> Optional[str]:
         """Compute SHA256 hash of file"""
         try:
@@ -191,6 +215,8 @@ class TestHarness:
 
             with open(config_file, 'w') as f:
                 json.dump(config, f, indent=2)
+
+            self.reload_fuse_config()
         except Exception as e:
             print(f"[ERROR] Failed to update config: {e}")
 
@@ -213,8 +239,51 @@ class TestHarness:
 
             with open(config_file, 'w') as f:
                 json.dump(config, f, indent=2)
+
+            self.reload_fuse_config()
         except Exception as e:
             print(f"[ERROR] Failed to update config: {e}")
+    
+    def update_cascading_config(self, config_file: Path, **kwargs) -> None:
+        """Update cascading fault config with multiple parameters"""
+        try:
+            with open(config_file, 'r') as f:
+                config = json.load(f)
+            
+            for key, value in kwargs.items():
+                if key in config["fault_injection"]:
+                    config["fault_injection"][key] = value
+            
+            with open(config_file, 'w') as f:
+                json.dump(config, f, indent=2)
+            
+            self.reload_fuse_config()
+        except Exception as e:
+            print(f"[ERROR] Failed to update cascading config: {e}")
+    
+    def update_silent_corruption_config(self, config_file: Path, enable: bool) -> None:
+        """Enable or disable silent corruption in config"""
+        try:
+            with open(config_file, 'r') as f:
+                config = json.load(f)
+            
+            config["fault_injection"]["silent_corruption"] = enable
+            
+            # When enabling silent corruption, disable other fault modes
+            if enable:
+                config["fault_injection"]["fail_rate"] = 0
+                config["fault_injection"]["error_code"] = 0
+                config["fault_injection"]["transient_write_error_rate"] = 0.0
+                config["fault_injection"]["drop_writes"] = False
+                config["fault_injection"]["short_read_bytes"] = 0
+                config["fault_injection"]["short_write_bytes"] = 0
+            
+            with open(config_file, 'w') as f:
+                json.dump(config, f, indent=2)
+            
+            self.reload_fuse_config()
+        except Exception as e:
+            print(f"[ERROR] Failed to update silent corruption config: {e}")
     
     def run_phase1_baseline(self) -> bool:
         """Phase 1: Baseline testing without faults"""
@@ -269,7 +338,7 @@ class TestHarness:
             ("ENOSPC", 28, "fatal"),
         ]
 
-        config_file = self.config_dir / "args_errors.json"
+        config_file = self.config_dir / "config" / "args_errors.json"
 
         for error_name, error_code, error_category in error_codes:
             for operation in ["read", "write"]:
@@ -333,7 +402,7 @@ class TestHarness:
             print("[ERROR] Failed to create baseline file")
             return
 
-        config_file = self.config_dir / "args.json"
+        config_file = self.config_dir / "config" / "args_short_io.json"
 
         short_amounts = [512, 1024, 2048, 3072]
 
@@ -434,9 +503,12 @@ class TestHarness:
     
     def run_phase5_cascading(self) -> None:
         """Phase 5: Cascading/simultaneous multiple faults"""
-        print("\n" + "="*60)
+        print("\\n" + "="*60)
         print("PHASE 5: MULTIPLE SIMULTANEOUS FAULTS (CASCADING)")
         print("="*60)
+        
+        # Get cascading config file
+        config_file = self.config_dir / "config" / "args_cascading.json"
         
         # Test different combinations of multiple simultaneous faults
         cascading_scenarios = [
@@ -445,27 +517,32 @@ class TestHarness:
                 "description": "High latency + error injection + transient errors",
                 "config": {
                     "delay_ms": 5,
-                    "fail_rate": 15,
-                    "transient_write_error_rate": 0.08,
+                    "fail_rate": 100,
+                    "transient_write_error_rate": 0.5,
                     "drop_writes": 1,
                     "silent_corruption": True
                 }
             },
             {
                 "name": "burst_errors",
-                "description": "Rapid sequential error injection",
+                "description": "Rapid sequential error injection with high failure rate",
+                "config": {
+                    "delay_ms": 2,
+                    "fail_rate": 100,
+                    "error_code": 5
+                },
                 "operations": ["read", "write", "read", "write", "read"]
             },
             {
                 "name": "mixed_faults",
                 "description": "Mix of error codes in sequence",
-                "error_sequence": ["EIO", "EAGAIN", "EINTR", "ENOMEM", "EIO"]
+                "error_codes": [5, 11, 4, 12, 28]
             }
         ]
         
         for scenario in cascading_scenarios:
             test_id = f"cascading_{scenario['name']}"
-            print(f"\n[TEST] {test_id}: {scenario['description']}")
+            print(f"\\n[TEST] {test_id}: {scenario['description']}")
             
             # Create test file if not exists
             test_file = self.mount_dir / "test_baseline.h5"
@@ -474,6 +551,10 @@ class TestHarness:
             
             # Execute scenario-specific tests
             if "operations" in scenario:
+                # Update config with cascading faults for burst test
+                self.update_cascading_config(config_file, **scenario["config"])
+                time.sleep(0.2)
+                
                 # Test rapid sequential operations
                 results = []
                 for i, op in enumerate(scenario["operations"]):
@@ -511,10 +592,17 @@ class TestHarness:
                     observations=f"Rapid operations: {success_count}/{len(results)} succeeded",
                     recommendations="Check resilience under burst fault conditions"
                 )
-            elif "error_sequence" in scenario:
+            elif "error_codes" in scenario:
                 # Test sequence of different error codes
                 results = []
-                for error_name in scenario["error_sequence"]:
+                error_code_map = {5: "EIO", 11: "EAGAIN", 4: "EINTR", 12: "ENOMEM", 28: "ENOSPC"}
+                error_names = [error_code_map.get(ec, f"ERR_{ec}") for ec in scenario["error_codes"]]
+                
+                for error_code in scenario["error_codes"]:
+                    # Update config with specific error code
+                    self.update_cascading_config(config_file, error_code=error_code, fail_rate=100)
+                    time.sleep(0.2)
+                    
                     result = self.run_h5dump(str(test_file))
                     results.append(result)
                 
@@ -522,8 +610,8 @@ class TestHarness:
                 
                 test_config = {
                     "scenario": scenario["name"],
-                    "error_sequence": scenario["error_sequence"],
-                    "total_injections": len(scenario["error_sequence"]),
+                    "error_sequence": error_names,
+                    "total_injections": len(scenario["error_codes"]),
                     "successful": success_count
                 }
                 
@@ -532,22 +620,25 @@ class TestHarness:
                     timestamp=datetime.now().isoformat(),
                     phase="phase_5_cascading",
                     test_config=test_config,
-                    application_crashed=success_count < len(scenario["error_sequence"]),
+                    application_crashed=success_count < len(scenario["error_codes"]),
                     exit_code=results[-1]["exit_code"] if results else -1,
                     execution_time_ms=sum(r["elapsed_ms"] for r in results),
                     error_reported=any(len(r["stderr"]) > 0 for r in results),
                     data_integrity_ok=success_count > 0,
                     baseline_hash=self.baseline_hash,
                     result_hash=None,
-                    hash_mismatch=success_count < len(results),
-                    silent_failure=success_count == len(scenario["error_sequence"]) and any(len(r["stderr"]) == 0 for r in results),
+                    hash_mismatch=success_count < len(scenario["error_codes"]),
+                    silent_failure=success_count == len(scenario["error_codes"]) and any(len(r["stderr"]) == 0 for r in results),
                     retried=True,
-                    retry_count=len(scenario["error_sequence"]),
-                    observations=f"Error sequence: {success_count}/{len(scenario['error_sequence'])} survived",
+                    retry_count=len(scenario["error_codes"]),
+                    observations=f"Error sequence: {success_count}/{len(scenario['error_codes'])} survived",
                     recommendations="Verify handling of mixed error types in sequence"
                 )
             else:
                 # Test with cascading configuration from FUSE
+                self.update_cascading_config(config_file, **scenario["config"])
+                time.sleep(0.2)
+                
                 result = self.run_h5dump(str(test_file))
                 
                 test_config = scenario.get("config", {})
@@ -574,12 +665,18 @@ class TestHarness:
             
             self.test_results.append(test_result)
             print(f"[TEST] Result: {'SURVIVED' if not test_result.application_crashed else 'CRASHED'}")
+        
+        # Reset fault injection config to baseline (no faults)
+        self.update_cascading_config(config_file, fail_rate=0, error_code=0, delay_ms=0)
     
     def run_phase6_delayed_injection(self) -> None:
         """Phase 6: Delayed fault injection - High latency + fault injection (50ms delay)"""
-        print("\n" + "="*60)
+        print("\\n" + "="*60)
         print("PHASE 6: DELAYED FAULT INJECTION (HIGH LATENCY + FAULTS)")
         print("="*60)
+        
+        # Get delayed injection config file
+        config_file = self.config_dir / "config" / "args_delayed_injection.json"
         
         # Check if baseline file exists, if not create one
         test_file = self.backing_dir / "test_baseline.h5"
@@ -597,36 +694,42 @@ class TestHarness:
         # Test latency tolerance with different timeout scenarios
         latency_scenarios = [
             {
-                "name": "short_timeout",
-                "description": "Short timeout (5s) with 50ms latency",
+                "name": "short_timeout_with faults",
+                "description": "Short timeout (5s) with high latency + 100% fail rate",
+                "config": {"delay_ms": 50, "fail_rate": 100, "transient_write_error_rate": 0.5},
                 "timeout": 5
             },
             {
-                "name": "medium_timeout",
-                "description": "Medium timeout (10s) with 50ms latency",
+                "name": "medium_timeout_with faults",
+                "description": "Medium timeout (10s) with high latency + 100% fail rate",
+                "config": {"delay_ms": 50, "fail_rate": 100, "error_code": 5},
                 "timeout": 10
             },
             {
-                "name": "long_timeout",
-                "description": "Long timeout (30s) with 50ms latency",
+                "name": "long_timeout_with faults",
+                "description": "Long timeout (30s) with high latency + errors",
+                "config": {"delay_ms": 50, "fail_rate": 100, "error_code": 11},
                 "timeout": 30
             },
             {
-                "name": "stress_test",
-                "description": "Stress test with high latency and faults",
+                "name": "stress_test_high_latency",
+                "description": "Stress test with extreme latency and faults",
+                "config": {"delay_ms": 100, "fail_rate": 100, "error_code": 4},
                 "timeout": 30
             }
         ]
 
         for scenario in latency_scenarios:
             test_id = f"delayed_{scenario['name']}"
-            print(f"\n[TEST] {test_id}: {scenario['description']}")
+            print(f"\\n[TEST] {test_id}: {scenario['description']}")
+            
+            # Update config with high failure rates to ensure faults occur
+            self.update_cascading_config(config_file, **scenario["config"])
+            time.sleep(0.2)
             
             test_config = {
                 "scenario": scenario['name'],
-                "delay_ms": 50,
-                "fail_rate": 8,
-                "transient_error_rate": 0.12,
+                **scenario["config"],
                 "timeout_sec": scenario['timeout'],
                 "focus": "Timeout handling, retry logic, throughput"
             }
@@ -635,7 +738,6 @@ class TestHarness:
             result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"), timeout=scenario['timeout'])
             
             # Measure throughput degradation
-            sample_count = 3
             total_time = result["elapsed_ms"]
             throughput = 1000 / (result["elapsed_ms"] / 1000) if result["elapsed_ms"] > 0 else 0
             
@@ -665,13 +767,19 @@ class TestHarness:
             elif "Timeout" in result["stderr"]:
                 print(f"[TEST] Result: TIMEOUT_ERR")
             else:
-                print(f"[TEST] Result: CRASH_OR_ERROR")
+                print(f"[TEST] Result: CRASH_OR_ERROR ({result['exit_code']})")
+        
+        # Reset fault injection config to baseline (no faults)
+        self.update_cascading_config(config_file, fail_rate=0, error_code=0, delay_ms=0)
     
     def run_phase7_silent_corruption(self) -> None:
         """Phase 7: Silent bit corruption - Tests data integrity checks"""
-        print("\n" + "="*60)
+        print("\\n" + "="*60)
         print("PHASE 7: SILENT BIT CORRUPTION (DATA INTEGRITY)")
         print("="*60)
+        
+        # Get silent corruption config file
+        config_file = self.config_dir / "config" / "args_silent_corruption.json"
         
         # Check if baseline file exists, if not create one
         test_file = self.backing_dir / "test_baseline.h5"
@@ -688,25 +796,29 @@ class TestHarness:
 
         silent_corruption_scenarios = [
             {
-                "name": "read_check",
-                "description": "Read operations with silent corruption",
+                "name": "read_check_corruption",
+                "description": "Read operations with silent corruption enabled",
                 "operation": "read"
             },
             {
-                "name": "write_check",
-                "description": "Write operations with silent corruption",
+                "name": "write_check_corruption",
+                "description": "Write operations with silent corruption enabled",
                 "operation": "write"
             },
             {
-                "name": "mixed_check",
-                "description": "Mixed read/write with silent corruption",
+                "name": "mixed_check_corruption",
+                "description": "Mixed read/write with silent corruption enabled",
                 "operation": "mixed"
             }
         ]
 
         for scenario in silent_corruption_scenarios:
             test_id = f"silent_{scenario['name']}"
-            print(f"\n[TEST] {test_id}: {scenario['description']}")
+            print(f"\\n[TEST] {test_id}: {scenario['description']}")
+            
+            # Enable silent corruption in FUSE config
+            self.update_silent_corruption_config(config_file, enable=True)
+            time.sleep(0.2)
             
             test_config = {
                 "scenario": scenario['name'],
@@ -727,16 +839,21 @@ class TestHarness:
                 
                 if result["success"]:
                     result_hash = self.compute_file_hash(str(self.mount_dir / "test_baseline.h5"))
+                    print(f"  [HASH] Iteration {i+1}: {result_hash}")
                     if result_hash != self.baseline_hash:
-                        print(f"  [CORRUPTION] Iteration {i+1}: Hash mismatch detected")
+                        print(f"  [CORRUPTION] Iteration {i+1}: Hash mismatch detected!")
                         break
             
             # Determine if corruption was detected
-            corruption_detected = any(
-                r["success"] and 
-                self.compute_file_hash(str(self.mount_dir / "test_baseline.h5")) != self.baseline_hash
-                for r in results if r["success"]
-            )
+            corruption_detected = False
+            final_result_hash = None
+            
+            for r in results:
+                if r["success"]:
+                    final_result_hash = self.compute_file_hash(str(self.mount_dir / "test_baseline.h5"))
+                    if final_result_hash != self.baseline_hash:
+                        corruption_detected = True
+                        break
             
             final_result = results[-1]
             
@@ -751,17 +868,20 @@ class TestHarness:
                 error_reported=len(final_result["stderr"]) > 0,
                 data_integrity_ok=not corruption_detected,
                 baseline_hash=self.baseline_hash,
-                result_hash=self.compute_file_hash(str(self.mount_dir / "test_baseline.h5")) if final_result["success"] else None,
+                result_hash=final_result_hash,
                 hash_mismatch=corruption_detected,
-                silent_failure=corruption_detected and not final_result["exit_code"] != 0,
+                silent_failure=corruption_detected and final_result["exit_code"] == 0,
                 retried=False,
                 retry_count=0,
-                observations=f"Silent corruption test: corruption_detected={corruption_detected}",
+                observations=f"Silent corruption test: corruption_detected={corruption_detected}, baseline_ref={self.baseline_hash}, after_test={final_result_hash}",
                 recommendations="Implement checksum validation and data integrity checks"
             )
 
             self.test_results.append(test_result)
-            print(f"[TEST] Result: {'CORRUPTION_OK' if corruption_detected else 'NO_CORRUPTION_DETECTED'}")
+            print(f"[TEST] Result: {'CORRUPTION_DETECTED' if corruption_detected else 'NO_CORRUPTION_DETECTED'}")
+        
+        # Disable silent corruption
+        self.update_silent_corruption_config(config_file, enable=False)
     
     def generate_report(self) -> None:
         """Generate test report"""
@@ -797,14 +917,14 @@ class TestHarness:
             else:
                 summary["by_phase"][phase]["failed"] += 1
         
-        # Save summary
+# Save summary
         summary_file = self.results_dir / "test_summary.json"
         with open(summary_file, 'w') as f:
             json.dump(summary, f, indent=2)
         print(f"Summary saved to: {summary_file}")
         
-# Print summary
-        print(f"\\nTotal Tests: {summary['total_tests']}")
+        # Print summary
+        print(f"\\\\nTotal Tests: {summary['total_tests']}")
         if summary['total_tests'] > 0:
             print(f"Passed: {summary['passed']} ({summary['passed']/summary['total_tests']*100:.1f}%)")
             print(f"Failed: {summary['failed']} ({summary['failed']/summary['total_tests']*100:.1f}%)")
@@ -841,6 +961,40 @@ class TestHarness:
         
         self.generate_report()
         print("\n[SUCCESS] All test phases completed!")
+
+    def main():
+        """Main entry point"""
+        harness = TestHarness()
+        
+        if len(sys.argv) > 1:
+            if sys.argv[1] == "baseline":
+                harness.run_phase1_baseline()
+                harness.generate_report()
+            elif sys.argv[1] == "errors":
+                harness.run_phase2_single_errors()
+                harness.generate_report()
+            elif sys.argv[1] == "short-io":
+                harness.run_phase3_short_io()
+                harness.generate_report()
+            elif sys.argv[1] == "transient":
+                harness.run_phase4_transient()
+                harness.generate_report()
+            elif sys.argv[1] == "cascading":
+                harness.run_phase5_cascading()
+                harness.generate_report()
+            elif sys.argv[1] == "delayed_injection":
+                harness.run_phase6_delayed_injection()
+                harness.generate_report()
+            elif sys.argv[1] == "silent_corruption":
+                harness.run_phase7_silent_corruption()
+                harness.generate_report()
+            elif sys.argv[1] == "all":
+                harness.run_all_phases()
+            else:
+                print(f"Unknown phase: {sys.argv[1]}")
+                print("Available: baseline, errors, short-io, transient, cascading, delayed_injection, silent_corruption, all")
+        else:
+            harness.run_all_phases()
 
 def main():
         """Main entry point"""

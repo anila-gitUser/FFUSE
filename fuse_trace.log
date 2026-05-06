@@ -1,0 +1,662 @@
+FUSE library version: 3.14.0
+nullpath_ok: 0
+Ignoring invalid max threads value 4294967295 > max (100000).
+unique: 2, opcode: INIT (26), nodeid: 0, insize: 104, pid: 0
+INIT: 7.44
+flags=0x73fffffb
+max_readahead=0x00020000
+Fault Injection settings:
+  FI_DELAY_MS=0
+  FI_FAIL_RATE=0
+  FI_DROP_WRITES=false
+  FI_TRANSIENT_WRITE_ERROR_RATE=0.000
+  FI_SILENT_CORRUPTION=false
+  FI_ERROR_CODE=0
+  FI_SHORT_READ_BYTES=0
+  FI_SHORT_WRITE_BYTES=0
+   INIT: 7.31
+   flags=0x4040f039
+   max_readahead=0x00020000
+   max_write=0x00100000
+   max_background=0
+   congestion_threshold=0
+   time_gran=1
+   unique: 2, success, outsize: 80
+unique: 4, opcode: ACCESS (34), nodeid: 1, insize: 48, pid: 4907
+access / 04
+   unique: 4, success, outsize: 16
+unique: 6, opcode: LOOKUP (1), nodeid: 1, insize: 47, pid: 4907
+LOOKUP /.Trash
+getattr[NULL] /.Trash
+   unique: 6, error: -2 (No such file or directory), outsize: 16
+unique: 8, opcode: LOOKUP (1), nodeid: 1, insize: 52, pid: 4907
+LOOKUP /.Trash-1000
+getattr[NULL] /.Trash-1000
+   unique: 8, error: -2 (No such file or directory), outsize: 16
+unique: 10, opcode: LOOKUP (1), nodeid: 1, insize: 57, pid: 94771
+LOOKUP /.xdg-volume-info
+getattr[NULL] /.xdg-volume-info
+   unique: 10, error: -2 (No such file or directory), outsize: 16
+unique: 12, opcode: LOOKUP (1), nodeid: 1, insize: 52, pid: 94772
+LOOKUP /autorun.inf
+getattr[NULL] /autorun.inf
+   unique: 12, error: -2 (No such file or directory), outsize: 16
+unique: 14, opcode: OPENDIR (27), nodeid: 1, insize: 48, pid: 4618
+opendir flags: 0x18800 /
+   opendir[0] flags: 0x18800 /
+   unique: 14, success, outsize: 32
+unique: 16, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 4618
+getattr[NULL] /
+   unique: 16, success, outsize: 120
+unique: 18, opcode: READDIRPLUS (44), nodeid: 1, insize: 80, pid: 4618
+readdirplus[0] from 0
+   unique: 18, success, outsize: 1008
+unique: 20, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 20, success, outsize: 16
+unique: 22, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 22, success, outsize: 16
+unique: 24, opcode: RELEASEDIR (29), nodeid: 1, insize: 64, pid: 0
+releasedir[0] flags: 0x0
+   unique: 24, success, outsize: 16
+unique: 26, opcode: OPENDIR (27), nodeid: 1, insize: 48, pid: 4618
+opendir flags: 0x18800 /
+   opendir[0] flags: 0x18800 /
+   unique: 26, success, outsize: 32
+unique: 28, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 4618
+getattr[NULL] /
+   unique: 28, success, outsize: 120
+unique: 30, opcode: READDIRPLUS (44), nodeid: 1, insize: 80, pid: 4618
+readdirplus[0] from 0
+   unique: 30, success, outsize: 1008
+unique: 32, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 32, success, outsize: 16
+unique: 34, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 34, success, outsize: 16
+unique: 36, opcode: RELEASEDIR (29), nodeid: 1, insize: 64, pid: 0
+releasedir[0] flags: 0x0
+   unique: 36, success, outsize: 16
+unique: 38, opcode: OPENDIR (27), nodeid: 1, insize: 48, pid: 4618
+opendir flags: 0x18800 /
+   opendir[0] flags: 0x18800 /
+   unique: 38, success, outsize: 32
+unique: 40, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 4618
+getattr[NULL] /
+   unique: 40, success, outsize: 120
+unique: 42, opcode: READDIRPLUS (44), nodeid: 1, insize: 80, pid: 4618
+readdirplus[0] from 0
+   unique: 42, success, outsize: 1008
+unique: 44, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 44, success, outsize: 16
+unique: 46, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 46, success, outsize: 16
+unique: 48, opcode: RELEASEDIR (29), nodeid: 1, insize: 64, pid: 0
+releasedir[0] flags: 0x0
+   unique: 48, success, outsize: 16
+unique: 50, opcode: OPENDIR (27), nodeid: 1, insize: 48, pid: 4618
+opendir flags: 0x18800 /
+   opendir[0] flags: 0x18800 /
+   unique: 50, success, outsize: 32
+unique: 52, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 4618
+getattr[NULL] /
+   unique: 52, success, outsize: 120
+unique: 54, opcode: READDIRPLUS (44), nodeid: 1, insize: 80, pid: 4618
+readdirplus[0] from 0
+   unique: 54, success, outsize: 1008
+unique: 56, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 56, success, outsize: 16
+unique: 58, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 58, success, outsize: 16
+unique: 60, opcode: RELEASEDIR (29), nodeid: 1, insize: 64, pid: 0
+releasedir[0] flags: 0x0
+   unique: 60, success, outsize: 16
+unique: 62, opcode: OPENDIR (27), nodeid: 1, insize: 48, pid: 4618
+opendir flags: 0x18800 /
+   opendir[0] flags: 0x18800 /
+   unique: 62, success, outsize: 32
+unique: 64, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 4618
+getattr[NULL] /
+   unique: 64, success, outsize: 120
+unique: 66, opcode: READDIRPLUS (44), nodeid: 1, insize: 80, pid: 4618
+readdirplus[0] from 0
+   unique: 66, success, outsize: 1008
+unique: 68, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 68, success, outsize: 16
+unique: 70, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 70, success, outsize: 16
+unique: 72, opcode: RELEASEDIR (29), nodeid: 1, insize: 64, pid: 0
+releasedir[0] flags: 0x0
+   unique: 72, success, outsize: 16
+unique: 74, opcode: OPENDIR (27), nodeid: 1, insize: 48, pid: 4618
+opendir flags: 0x18800 /
+   opendir[0] flags: 0x18800 /
+   unique: 74, success, outsize: 32
+unique: 76, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 4618
+getattr[NULL] /
+   unique: 76, success, outsize: 120
+unique: 78, opcode: READDIRPLUS (44), nodeid: 1, insize: 80, pid: 4618
+readdirplus[0] from 0
+   unique: 78, success, outsize: 1008
+unique: 80, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 80, success, outsize: 16
+unique: 82, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 82, success, outsize: 16
+unique: 84, opcode: RELEASEDIR (29), nodeid: 1, insize: 64, pid: 0
+releasedir[0] flags: 0x0
+   unique: 84, success, outsize: 16
+unique: 86, opcode: OPENDIR (27), nodeid: 1, insize: 48, pid: 4618
+opendir flags: 0x18800 /
+   opendir[0] flags: 0x18800 /
+   unique: 86, success, outsize: 32
+unique: 88, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 4618
+getattr[NULL] /
+   unique: 88, success, outsize: 120
+unique: 90, opcode: READDIRPLUS (44), nodeid: 1, insize: 80, pid: 4618
+readdirplus[0] from 0
+   unique: 90, success, outsize: 1008
+unique: 92, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 92, success, outsize: 16
+unique: 94, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 94, success, outsize: 16
+unique: 96, opcode: RELEASEDIR (29), nodeid: 1, insize: 64, pid: 0
+releasedir[0] flags: 0x0
+   unique: 96, success, outsize: 16
+unique: 98, opcode: OPENDIR (27), nodeid: 1, insize: 48, pid: 4618
+opendir flags: 0x18800 /
+   opendir[0] flags: 0x18800 /
+   unique: 98, success, outsize: 32
+unique: 100, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 4618
+getattr[NULL] /
+   unique: 100, success, outsize: 120
+unique: 102, opcode: READDIRPLUS (44), nodeid: 1, insize: 80, pid: 4618
+readdirplus[0] from 0
+   unique: 102, success, outsize: 1008
+unique: 104, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 104, success, outsize: 16
+unique: 106, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 106, success, outsize: 16
+unique: 108, opcode: RELEASEDIR (29), nodeid: 1, insize: 64, pid: 0
+releasedir[0] flags: 0x0
+   unique: 108, success, outsize: 16
+unique: 110, opcode: OPENDIR (27), nodeid: 1, insize: 48, pid: 4618
+opendir flags: 0x18800 /
+   opendir[0] flags: 0x18800 /
+   unique: 110, success, outsize: 32
+unique: 112, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 4618
+getattr[NULL] /
+   unique: 112, success, outsize: 120
+unique: 114, opcode: READDIRPLUS (44), nodeid: 1, insize: 80, pid: 4618
+readdirplus[0] from 0
+   unique: 114, success, outsize: 1008
+unique: 116, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 116, success, outsize: 16
+unique: 118, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 118, success, outsize: 16
+unique: 120, opcode: RELEASEDIR (29), nodeid: 1, insize: 64, pid: 0
+releasedir[0] flags: 0x0
+   unique: 120, success, outsize: 16
+unique: 122, opcode: OPENDIR (27), nodeid: 1, insize: 48, pid: 4618
+opendir flags: 0x18800 /
+   opendir[0] flags: 0x18800 /
+   unique: 122, success, outsize: 32
+unique: 124, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 4618
+getattr[NULL] /
+   unique: 124, success, outsize: 120
+unique: 126, opcode: READDIRPLUS (44), nodeid: 1, insize: 80, pid: 4618
+readdirplus[0] from 0
+   unique: 126, success, outsize: 1008
+unique: 128, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 128, success, outsize: 16
+unique: 130, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 130, success, outsize: 16
+unique: 132, opcode: RELEASEDIR (29), nodeid: 1, insize: 64, pid: 0
+releasedir[0] flags: 0x0
+   unique: 132, success, outsize: 16
+unique: 134, opcode: OPENDIR (27), nodeid: 1, insize: 48, pid: 4618
+opendir flags: 0x18800 /
+   opendir[0] flags: 0x18800 /
+   unique: 134, success, outsize: 32
+unique: 136, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 4618
+getattr[NULL] /
+   unique: 136, success, outsize: 120
+unique: 138, opcode: READDIRPLUS (44), nodeid: 1, insize: 80, pid: 4618
+readdirplus[0] from 0
+   unique: 138, success, outsize: 1008
+unique: 140, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 140, success, outsize: 16
+unique: 142, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 142, success, outsize: 16
+unique: 144, opcode: RELEASEDIR (29), nodeid: 1, insize: 64, pid: 0
+releasedir[0] flags: 0x0
+   unique: 144, success, outsize: 16
+unique: 146, opcode: OPENDIR (27), nodeid: 1, insize: 48, pid: 4618
+opendir flags: 0x18800 /
+   opendir[0] flags: 0x18800 /
+   unique: 146, success, outsize: 32
+unique: 148, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 4618
+getattr[NULL] /
+   unique: 148, success, outsize: 120
+unique: 150, opcode: READDIRPLUS (44), nodeid: 1, insize: 80, pid: 4618
+readdirplus[0] from 0
+   unique: 150, success, outsize: 1008
+unique: 152, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 152, success, outsize: 16
+unique: 154, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 154, success, outsize: 16
+unique: 156, opcode: RELEASEDIR (29), nodeid: 1, insize: 64, pid: 0
+releasedir[0] flags: 0x0
+   unique: 156, success, outsize: 16
+unique: 158, opcode: OPENDIR (27), nodeid: 1, insize: 48, pid: 4618
+opendir flags: 0x18800 /
+   opendir[0] flags: 0x18800 /
+   unique: 158, success, outsize: 32
+unique: 160, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 4618
+getattr[NULL] /
+   unique: 160, success, outsize: 120
+unique: 162, opcode: READDIRPLUS (44), nodeid: 1, insize: 80, pid: 4618
+readdirplus[0] from 0
+   unique: 162, success, outsize: 1008
+unique: 164, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 164, success, outsize: 16
+unique: 166, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 166, success, outsize: 16
+unique: 168, opcode: RELEASEDIR (29), nodeid: 1, insize: 64, pid: 0
+releasedir[0] flags: 0x0
+   unique: 168, success, outsize: 16
+unique: 170, opcode: OPENDIR (27), nodeid: 1, insize: 48, pid: 4618
+opendir flags: 0x18800 /
+   opendir[0] flags: 0x18800 /
+   unique: 170, success, outsize: 32
+unique: 172, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 4618
+getattr[NULL] /
+   unique: 172, success, outsize: 120
+unique: 174, opcode: READDIRPLUS (44), nodeid: 1, insize: 80, pid: 4618
+readdirplus[0] from 0
+   unique: 174, success, outsize: 1008
+unique: 176, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 176, success, outsize: 16
+unique: 178, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 178, success, outsize: 16
+unique: 180, opcode: RELEASEDIR (29), nodeid: 1, insize: 64, pid: 0
+releasedir[0] flags: 0x0
+   unique: 180, success, outsize: 16
+unique: 182, opcode: OPENDIR (27), nodeid: 1, insize: 48, pid: 4618
+opendir flags: 0x18800 /
+   opendir[0] flags: 0x18800 /
+   unique: 182, success, outsize: 32
+unique: 184, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 4618
+getattr[NULL] /
+   unique: 184, success, outsize: 120
+unique: 186, opcode: READDIRPLUS (44), nodeid: 1, insize: 80, pid: 4618
+readdirplus[0] from 0
+   unique: 186, success, outsize: 1008
+unique: 188, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 188, success, outsize: 16
+unique: 190, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 190, success, outsize: 16
+unique: 192, opcode: RELEASEDIR (29), nodeid: 1, insize: 64, pid: 0
+releasedir[0] flags: 0x0
+   unique: 192, success, outsize: 16
+unique: 194, opcode: OPENDIR (27), nodeid: 1, insize: 48, pid: 4618
+opendir flags: 0x18800 /
+   opendir[0] flags: 0x18800 /
+   unique: 194, success, outsize: 32
+unique: 196, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 4618
+getattr[NULL] /
+   unique: 196, success, outsize: 120
+unique: 198, opcode: READDIRPLUS (44), nodeid: 1, insize: 80, pid: 4618
+readdirplus[0] from 0
+   unique: 198, success, outsize: 1008
+unique: 200, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 200, success, outsize: 16
+unique: 202, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 202, success, outsize: 16
+unique: 204, opcode: RELEASEDIR (29), nodeid: 1, insize: 64, pid: 0
+releasedir[0] flags: 0x0
+   unique: 204, success, outsize: 16
+unique: 206, opcode: OPENDIR (27), nodeid: 1, insize: 48, pid: 4618
+opendir flags: 0x18800 /
+   opendir[0] flags: 0x18800 /
+   unique: 206, success, outsize: 32
+unique: 208, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 4618
+getattr[NULL] /
+   unique: 208, success, outsize: 120
+unique: 210, opcode: READDIRPLUS (44), nodeid: 1, insize: 80, pid: 4618
+readdirplus[0] from 0
+   unique: 210, success, outsize: 1008
+unique: 212, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 212, success, outsize: 16
+unique: 214, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 214, success, outsize: 16
+unique: 216, opcode: RELEASEDIR (29), nodeid: 1, insize: 64, pid: 0
+releasedir[0] flags: 0x0
+   unique: 216, success, outsize: 16
+unique: 218, opcode: OPENDIR (27), nodeid: 1, insize: 48, pid: 4618
+opendir flags: 0x18800 /
+   opendir[0] flags: 0x18800 /
+   unique: 218, success, outsize: 32
+unique: 220, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 4618
+getattr[NULL] /
+   unique: 220, success, outsize: 120
+unique: 222, opcode: READDIRPLUS (44), nodeid: 1, insize: 80, pid: 4618
+readdirplus[0] from 0
+   unique: 222, success, outsize: 1008
+unique: 224, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 224, success, outsize: 16
+unique: 226, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 226, success, outsize: 16
+unique: 228, opcode: RELEASEDIR (29), nodeid: 1, insize: 64, pid: 0
+releasedir[0] flags: 0x0
+   unique: 228, success, outsize: 16
+unique: 230, opcode: OPENDIR (27), nodeid: 1, insize: 48, pid: 4618
+opendir flags: 0x18800 /
+   opendir[0] flags: 0x18800 /
+   unique: 230, success, outsize: 32
+unique: 232, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 4618
+getattr[NULL] /
+   unique: 232, success, outsize: 120
+unique: 234, opcode: READDIRPLUS (44), nodeid: 1, insize: 80, pid: 4618
+readdirplus[0] from 0
+   unique: 234, success, outsize: 1008
+unique: 236, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 236, success, outsize: 16
+unique: 238, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 238, success, outsize: 16
+unique: 240, opcode: RELEASEDIR (29), nodeid: 1, insize: 64, pid: 0
+releasedir[0] flags: 0x0
+   unique: 240, success, outsize: 16
+unique: 242, opcode: OPENDIR (27), nodeid: 1, insize: 48, pid: 4618
+opendir flags: 0x18800 /
+   opendir[0] flags: 0x18800 /
+   unique: 242, success, outsize: 32
+unique: 244, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 4618
+getattr[NULL] /
+   unique: 244, success, outsize: 120
+unique: 246, opcode: READDIRPLUS (44), nodeid: 1, insize: 80, pid: 4618
+readdirplus[0] from 0
+   unique: 246, success, outsize: 1008
+unique: 248, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 248, success, outsize: 16
+unique: 250, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 250, success, outsize: 16
+unique: 252, opcode: RELEASEDIR (29), nodeid: 1, insize: 64, pid: 0
+releasedir[0] flags: 0x0
+   unique: 252, success, outsize: 16
+unique: 254, opcode: OPENDIR (27), nodeid: 1, insize: 48, pid: 4618
+opendir flags: 0x18800 /
+   opendir[0] flags: 0x18800 /
+   unique: 254, success, outsize: 32
+unique: 256, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 4618
+getattr[NULL] /
+   unique: 256, success, outsize: 120
+unique: 258, opcode: READDIRPLUS (44), nodeid: 1, insize: 80, pid: 4618
+readdirplus[0] from 0
+   unique: 258, success, outsize: 1008
+unique: 260, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 260, success, outsize: 16
+unique: 262, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 262, success, outsize: 16
+unique: 264, opcode: RELEASEDIR (29), nodeid: 1, insize: 64, pid: 0
+releasedir[0] flags: 0x0
+   unique: 264, success, outsize: 16
+unique: 266, opcode: OPENDIR (27), nodeid: 1, insize: 48, pid: 4618
+opendir flags: 0x18800 /
+   opendir[0] flags: 0x18800 /
+   unique: 266, success, outsize: 32
+unique: 268, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 4618
+getattr[NULL] /
+   unique: 268, success, outsize: 120
+unique: 270, opcode: READDIRPLUS (44), nodeid: 1, insize: 80, pid: 4618
+readdirplus[0] from 0
+   unique: 270, success, outsize: 1008
+unique: 272, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 272, success, outsize: 16
+unique: 274, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 274, success, outsize: 16
+unique: 276, opcode: RELEASEDIR (29), nodeid: 1, insize: 64, pid: 0
+releasedir[0] flags: 0x0
+   unique: 276, success, outsize: 16
+unique: 278, opcode: OPENDIR (27), nodeid: 1, insize: 48, pid: 4618
+opendir flags: 0x18800 /
+   opendir[0] flags: 0x18800 /
+   unique: 278, success, outsize: 32
+unique: 280, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 4618
+getattr[NULL] /
+   unique: 280, success, outsize: 120
+unique: 282, opcode: READDIRPLUS (44), nodeid: 1, insize: 80, pid: 4618
+readdirplus[0] from 0
+   unique: 282, success, outsize: 1008
+unique: 284, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 284, success, outsize: 16
+unique: 286, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 286, success, outsize: 16
+unique: 288, opcode: RELEASEDIR (29), nodeid: 1, insize: 64, pid: 0
+releasedir[0] flags: 0x0
+   unique: 288, success, outsize: 16
+unique: 290, opcode: OPENDIR (27), nodeid: 1, insize: 48, pid: 4618
+opendir flags: 0x18800 /
+   opendir[0] flags: 0x18800 /
+   unique: 290, success, outsize: 32
+unique: 292, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 4618
+getattr[NULL] /
+   unique: 292, success, outsize: 120
+unique: 294, opcode: READDIRPLUS (44), nodeid: 1, insize: 80, pid: 4618
+readdirplus[0] from 0
+   unique: 294, success, outsize: 1008
+unique: 296, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 296, success, outsize: 16
+unique: 298, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 298, success, outsize: 16
+unique: 300, opcode: RELEASEDIR (29), nodeid: 1, insize: 64, pid: 0
+releasedir[0] flags: 0x0
+   unique: 300, success, outsize: 16
+unique: 302, opcode: OPENDIR (27), nodeid: 1, insize: 48, pid: 4618
+opendir flags: 0x18800 /
+   opendir[0] flags: 0x18800 /
+   unique: 302, success, outsize: 32
+unique: 304, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 4618
+getattr[NULL] /
+   unique: 304, success, outsize: 120
+unique: 306, opcode: READDIRPLUS (44), nodeid: 1, insize: 80, pid: 4618
+readdirplus[0] from 0
+   unique: 306, success, outsize: 1008
+unique: 308, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 308, success, outsize: 16
+unique: 310, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 4618
+   unique: 310, success, outsize: 16
+unique: 312, opcode: RELEASEDIR (29), nodeid: 1, insize: 64, pid: 0
+releasedir[0] flags: 0x0
+   unique: 312, success, outsize: 16
+unique: 314, opcode: OPENDIR (27), nodeid: 1, insize: 48, pid: 94771
+opendir flags: 0x18800 /
+   opendir[0] flags: 0x18800 /
+   unique: 314, success, outsize: 32
+unique: 316, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 94771
+getattr[NULL] /
+   unique: 316, success, outsize: 120
+unique: 318, opcode: READDIRPLUS (44), nodeid: 1, insize: 80, pid: 94772
+readdirplus[0] from 0
+   unique: 318, success, outsize: 1008
+unique: 320, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 94772
+   unique: 320, success, outsize: 16
+unique: 322, opcode: READDIR (28), nodeid: 1, insize: 80, pid: 94772
+   unique: 322, success, outsize: 16
+unique: 324, opcode: RELEASEDIR (29), nodeid: 1, insize: 64, pid: 0
+releasedir[0] flags: 0x0
+   unique: 324, success, outsize: 16
+unique: 326, opcode: LOOKUP (1), nodeid: 1, insize: 52, pid: 94772
+LOOKUP /autorun.inf
+getattr[NULL] /autorun.inf
+   unique: 326, error: -2 (No such file or directory), outsize: 16
+unique: 328, opcode: ??? (52), nodeid: 1, insize: 64, pid: 94770
+   unique: 328, error: -38 (Function not implemented), outsize: 16
+unique: 330, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 94770
+getattr[NULL] /
+   unique: 330, success, outsize: 120
+unique: 332, opcode: ACCESS (34), nodeid: 1, insize: 48, pid: 94770
+access / 04
+   unique: 332, success, outsize: 16
+unique: 334, opcode: ACCESS (34), nodeid: 1, insize: 48, pid: 94770
+access / 02
+   unique: 334, success, outsize: 16
+unique: 336, opcode: ACCESS (34), nodeid: 1, insize: 48, pid: 94770
+access / 01
+   unique: 336, success, outsize: 16
+unique: 338, opcode: GETATTR (3), nodeid: 1, insize: 56, pid: 94780
+getattr[NULL] /
+   unique: 338, success, outsize: 120
+unique: 340, opcode: LOOKUP (1), nodeid: 1, insize: 57, pid: 95099
+LOOKUP /test_baseline.h5
+getattr[NULL] /test_baseline.h5
+   NODEID: 2
+   unique: 340, success, outsize: 144
+unique: 342, opcode: OPEN (14), nodeid: 2, insize: 48, pid: 95099
+open flags: 0x8000 /test_baseline.h5
+   open[4] flags: 0x8000 /test_baseline.h5
+   unique: 342, success, outsize: 32
+unique: 344, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95099
+getattr[NULL] /test_baseline.h5
+   unique: 344, success, outsize: 120
+unique: 346, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95099
+getattr[4] /test_baseline.h5
+   unique: 346, success, outsize: 120
+unique: 348, opcode: READ (15), nodeid: 2, insize: 80, pid: 95099
+read[4] 16384 bytes from 0 flags: 0x8000
+[FI] xmp_read(...) path=/home/anila/fuse_test/backing/test_baseline.h5, size=16384, offset=0
+   read[4] 16384 bytes from 0
+   unique: 348, success, outsize: 16400
+unique: 350, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95099
+getattr[4] /test_baseline.h5
+   unique: 350, success, outsize: 120
+unique: 352, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95099
+getattr[4] /test_baseline.h5
+   unique: 352, success, outsize: 120
+unique: 354, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95099
+getattr[4] /test_baseline.h5
+   unique: 354, success, outsize: 120
+unique: 356, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95099
+getattr[4] /test_baseline.h5
+   unique: 356, success, outsize: 120
+unique: 358, opcode: READ (15), nodeid: 2, insize: 80, pid: 95099
+read[4] 4096 bytes from 81920 flags: 0x8000
+[FI] xmp_read(...) path=/home/anila/fuse_test/backing/test_baseline.h5, size=4096, offset=81920
+   read[4] 4096 bytes from 81920
+   unique: 358, success, outsize: 4112
+unique: 360, opcode: LOOKUP (1), nodeid: 1, insize: 57, pid: 95099
+LOOKUP /test_baseline.h5
+getattr[NULL] /test_baseline.h5
+   NODEID: 2
+   unique: 360, success, outsize: 144
+unique: 362, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95099
+getattr[NULL] /test_baseline.h5
+   unique: 362, success, outsize: 120
+unique: 364, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95099
+getattr[4] /test_baseline.h5
+   unique: 364, success, outsize: 120
+unique: 366, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95099
+getattr[4] /test_baseline.h5
+   unique: 366, success, outsize: 120
+unique: 368, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95099
+getattr[4] /test_baseline.h5
+   unique: 368, success, outsize: 120
+unique: 370, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95099
+getattr[4] /test_baseline.h5
+   unique: 370, success, outsize: 120
+unique: 372, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95099
+getattr[4] /test_baseline.h5
+   unique: 372, success, outsize: 120
+unique: 374, opcode: FLUSH (25), nodeid: 2, insize: 64, pid: 95099
+flush[4]
+lock[4] F_SETLK F_UNLCK start: 0 len: 0 pid: 0
+   unique: 374, error: -38 (Function not implemented), outsize: 16
+unique: 376, opcode: RELEASE (18), nodeid: 2, insize: 64, pid: 0
+release[4] flags: 0x8000
+   unique: 376, success, outsize: 16
+unique: 378, opcode: LOOKUP (1), nodeid: 1, insize: 57, pid: 95107
+LOOKUP /test_baseline.h5
+getattr[NULL] /test_baseline.h5
+   NODEID: 2
+   unique: 378, success, outsize: 144
+unique: 380, opcode: OPEN (14), nodeid: 2, insize: 48, pid: 95107
+open flags: 0x8000 /test_baseline.h5
+   open[4] flags: 0x8000 /test_baseline.h5
+   unique: 380, success, outsize: 32
+unique: 382, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95107
+getattr[NULL] /test_baseline.h5
+   unique: 382, success, outsize: 120
+unique: 384, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95107
+getattr[4] /test_baseline.h5
+   unique: 384, success, outsize: 120
+unique: 386, opcode: READ (15), nodeid: 2, insize: 80, pid: 95107
+read[4] 16384 bytes from 0 flags: 0x8000
+[FI] xmp_read(...) path=/home/anila/fuse_test/backing/test_baseline.h5, size=16384, offset=0
+   read[4] 16384 bytes from 0
+   unique: 386, success, outsize: 16400
+unique: 388, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95107
+getattr[4] /test_baseline.h5
+   unique: 388, success, outsize: 120
+unique: 390, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95107
+getattr[4] /test_baseline.h5
+   unique: 390, success, outsize: 120
+unique: 392, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95107
+getattr[4] /test_baseline.h5
+   unique: 392, success, outsize: 120
+unique: 394, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95107
+getattr[4] /test_baseline.h5
+   unique: 394, success, outsize: 120
+unique: 396, opcode: READ (15), nodeid: 2, insize: 80, pid: 95107
+read[4] 4096 bytes from 81920 flags: 0x8000
+[FI] xmp_read(...) path=/home/anila/fuse_test/backing/test_baseline.h5, size=4096, offset=81920
+   read[4] 4096 bytes from 81920
+   unique: 396, success, outsize: 4112
+unique: 398, opcode: LOOKUP (1), nodeid: 1, insize: 57, pid: 95107
+LOOKUP /test_baseline.h5
+getattr[NULL] /test_baseline.h5
+   NODEID: 2
+   unique: 398, success, outsize: 144
+unique: 400, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95107
+getattr[NULL] /test_baseline.h5
+   unique: 400, success, outsize: 120
+unique: 402, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95107
+getattr[4] /test_baseline.h5
+   unique: 402, success, outsize: 120
+unique: 404, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95107
+getattr[4] /test_baseline.h5
+   unique: 404, success, outsize: 120
+unique: 406, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95107
+getattr[4] /test_baseline.h5
+   unique: 406, success, outsize: 120
+unique: 408, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95107
+getattr[4] /test_baseline.h5
+   unique: 408, success, outsize: 120
+unique: 410, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95107
+getattr[4] /test_baseline.h5
+   unique: 410, success, outsize: 120
+unique: 412, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95107
+getattr[4] /test_baseline.h5
+   unique: 412, success, outsize: 120
+unique: 414, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95107
+getattr[4] /test_baseline.h5
+   unique: 414, success, outsize: 120
+unique: 416, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95107
+getattr[4] /test_baseline.h5
+   unique: 416, success, outsize: 120
+unique: 418, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95107
+getattr[4] /test_baseline.h5
+   unique: 418, success, outsize: 120
+unique: 420, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95107
+getattr[4] /test_baseline.h5
+   unique: 420, success, outsize: 120
+unique: 422, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95107
+getattr[4] /test_baseline.h5
+   unique: 422, success, outsize: 120
+unique: 424, opcode: GETATTR (3), nodeid: 2, insize: 56, pid: 95107
+getattr[4] /test_baseline.h5
+   unique: 424, success, outsize: 120
+unique: 426, opcode: READ (15), nodeid: 2, insize: 80, pid: 95107
+read[4] 8192 bytes from 86016 flags: 0x8000
+[FI] xmp_read(...) path=/home/anila/fuse_test/backing/test_baseline.h5, size=8192, offset=86016
+   read[4] 4176 bytes from 86016
+   unique: 426, success, outsize: 4192
+unique: 428, opcode: RELEASE (18), nodeid: 2, insize: 64, pid: 0
+release[4] flags: 0x8000
+   unique: 428, success, outsize: 16
