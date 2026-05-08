@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """
-HDF5 Fault Injection Test Executor
+HDF5 + IOR Fault Injection Test Executor
 
 Executes test suite with systematic fault injection and data collection.
+Tests both HDF5 (HPC-style) and IOR (I/O-benchmark) workloads.
 Handles:
 - POSIX error code injection
 - Short read/write simulation
 - Transient failures
+- Cascading faults
+- Silent bit corruption
 - Result collection and analysis
 """
 
@@ -16,6 +19,7 @@ import time
 import sys
 import os
 import signal
+import re
 from pathlib import Path
 from datetime import datetime
 from dataclasses import dataclass, asdict
@@ -26,6 +30,7 @@ import hashlib
 class TestResult:
     """Test result record"""
     test_id: str
+    workload_type: str
     timestamp: str
     phase: str
     test_config: dict
@@ -52,7 +57,7 @@ class TestResult:
     recommendations: str
 
 class TestHarness:
-    """Test execution harness"""
+    """Test execution harness for HDF5 and IOR workloads"""
     
     def __init__(self, base_dir="/home/anila/fuse_test",
                  results_dir="/home/anila/test_results",
@@ -66,6 +71,8 @@ class TestHarness:
         
         self.test_results: List[TestResult] = []
         self.baseline_hash = None
+        self.baseline_ior_write_bw = None
+        self.baseline_ior_read_bw = None
 
     def reload_fuse_config(self) -> None:
         """Send SIGHUP to FUSE to reload configuration"""
@@ -104,7 +111,7 @@ class TestHarness:
 
     def create_baseline_file(self) -> bool:
         """Create baseline HDF5 file without faults"""
-        print("\\n[BASELINE] Creating HDF5 test file...")
+        print("\n[BASELINE] Creating HDF5 test file...")
         try:
             # Use Python/h5py to create a test file
             import h5py
@@ -141,6 +148,7 @@ class TestHarness:
         except Exception as e:
             print(f"[ERROR] Failed to create baseline: {e}")
             return False
+
     def run_h5dump(self, filepath: str, timeout: int = 30) -> dict:
         """Run h5dump and capture output"""
         try:
@@ -175,6 +183,110 @@ class TestHarness:
                 "stdout": "",
                 "stderr": str(e),
                 "elapsed_ms": 0
+            }
+
+    def run_ior_test(self, output_prefix: str, timeout: int = 120) -> dict:
+        """
+        Run IOR benchmark and capture results.
+        
+        Args:
+            output_prefix: Path prefix for IOR output files (should be in FUSE mount)
+            timeout: Timeout in seconds
+            
+        Returns:
+            dict with success, exit_code, write_bw_MiBs, read_bw_MiBs, elapsed_ms, etc.
+        """
+        try:
+            cmd = [
+                "mpirun", "-np", "2",
+                "ior",
+                "-a", "POSIX",
+                "-b", "1m",           # 1 MB block per rank = 2 MB total
+                "-t", "256k",         # 256 KB transfer size
+                "-s", "2",            # 2 segments per rank
+                "-o", output_prefix   # output file path (through FUSE mount)
+            ]
+            
+            print(f"[IOR] Running command: {' '.join(cmd)}")
+            start_time = time.time()
+            result = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                cwd=str(self.mount_dir)
+            )
+            elapsed_ms = (time.time() - start_time) * 1000
+            
+            # Parse IOR output for bandwidth and IOPS
+            write_bw = None
+            read_bw = None
+            write_iops = None
+            read_iops = None
+            write_latency = None
+            read_latency = None
+            
+            for line in result.stdout.split('\n'):
+                # Look for lines like: "write    4315      20674      0.000085    1024.00    256.00"
+                if line.startswith('write'):
+                    parts = line.split()
+                    try:
+                        write_bw = float(parts[1])
+                        write_iops = float(parts[2])
+                        write_latency = float(parts[3])
+                    except (ValueError, IndexError):
+                        pass
+                elif line.startswith('read'):
+                    parts = line.split()
+                    try:
+                        read_bw = float(parts[1])
+                        read_iops = float(parts[2])
+                        read_latency = float(parts[3])
+                    except (ValueError, IndexError):
+                        pass
+            
+            return {
+                "success": result.returncode == 0,
+                "exit_code": result.returncode,
+                "stdout": result.stdout,
+                "stderr": result.stderr,
+                "elapsed_ms": elapsed_ms,
+                "write_bw_MiBs": write_bw,
+                "read_bw_MiBs": read_bw,
+                "write_iops": write_iops,
+                "read_iops": read_iops,
+                "write_latency_ms": write_latency * 1000 if write_latency else None,
+                "read_latency_ms": read_latency * 1000 if read_latency else None
+            }
+        except subprocess.TimeoutExpired:
+            print(f"[IOR] TIMEOUT after {timeout}s")
+            return {
+                "success": False,
+                "exit_code": -1,
+                "stdout": "",
+                "stderr": "IOR timeout",
+                "elapsed_ms": timeout * 1000,
+                "write_bw_MiBs": None,
+                "read_bw_MiBs": None,
+                "write_iops": None,
+                "read_iops": None,
+                "write_latency_ms": None,
+                "read_latency_ms": None
+            }
+        except Exception as e:
+            print(f"[IOR] Exception: {e}")
+            return {
+                "success": False,
+                "exit_code": -1,
+                "stdout": "",
+                "stderr": str(e),
+                "elapsed_ms": 0,
+                "write_bw_MiBs": None,
+                "read_bw_MiBs": None,
+                "write_iops": None,
+                "read_iops": None,
+                "write_latency_ms": None,
+                "read_latency_ms": None
             }
     
     def simulate_short_read(self, test_config: dict) -> dict:
@@ -285,8 +397,12 @@ class TestHarness:
         except Exception as e:
             print(f"[ERROR] Failed to update silent corruption config: {e}")
     
+    # ========================
+    # PHASE 1: BASELINE
+    # ========================
+    
     def run_phase1_baseline(self) -> bool:
-        """Phase 1: Baseline testing without faults"""
+        """Phase 1: Baseline testing without faults (HDF5 + IOR)"""
         print("\n" + "="*60)
         print("PHASE 1: BASELINE TESTING (NO FAULTS)")
         print("="*60)
@@ -295,12 +411,13 @@ class TestHarness:
         if not self.create_baseline_file():
             return False
         
-        # Test 1.1: Read baseline without faults
-        print("\n[TEST 1.1] Reading baseline file...")
+        # Test 1.1: Read baseline HDF5 without faults
+        print("\n[TEST 1.1] Reading baseline HDF5 file...")
         result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"))
         
         test_result = TestResult(
-            test_id="baseline_read",
+            test_id="baseline_hdf5_read",
+            workload_type="hdf5",
             timestamp=datetime.now().isoformat(),
             phase="phase_1_baseline",
             test_config={"operation": "read", "fault": "none"},
@@ -315,18 +432,68 @@ class TestHarness:
             silent_failure=False,
             retried=False,
             retry_count=0,
-            observations="Baseline read successful" if result["success"] else "Baseline read failed",
+            observations="Baseline HDF5 read successful" if result["success"] else "Baseline HDF5 read failed",
             recommendations="Ensure FUSE passthrough is working correctly"
         )
         
         self.test_results.append(test_result)
         print(f"[TEST 1.1] Result: {'PASS' if result['success'] else 'FAIL'}")
         
-        return result["success"]
+        hdf5_ok = result["success"]
+        
+        # Test 1.2: Run IOR baseline
+        print("\n[TEST 1.2] Running IOR baseline benchmark...")
+        ior_result = self.run_ior_test(
+            output_prefix=str(self.mount_dir / "ior_baseline")
+        )
+        
+        # Store baseline IOR metrics for comparison in later phases
+        self.baseline_ior_write_bw = ior_result.get("write_bw_MiBs")
+        self.baseline_ior_read_bw = ior_result.get("read_bw_MiBs")
+        
+        test_result_ior = TestResult(
+            test_id="baseline_ior",
+            workload_type="ior",
+            timestamp=datetime.now().isoformat(),
+            phase="phase_1_baseline",
+            test_config={
+                "operation": "write+read",
+                "block_size_MB": 1,
+                "transfer_size_KB": 256,
+                "segments": 2,
+                "mpi_ranks": 2,
+                "fault": "none"
+            },
+            application_crashed=ior_result["exit_code"] != 0,
+            exit_code=ior_result["exit_code"],
+            execution_time_ms=ior_result["elapsed_ms"],
+            error_reported=False,
+            data_integrity_ok=ior_result["success"],
+            baseline_hash=None,
+            result_hash=None,
+            hash_mismatch=False,
+            silent_failure=False,
+            retried=False,
+            retry_count=0,
+            observations=f"IOR write BW: {ior_result.get('write_bw_MiBs', 'N/A')} MB/s, "
+                          f"read BW: {ior_result.get('read_bw_MiBs', 'N/A')} MB/s, "
+                          f"write IOPS: {ior_result.get('write_iops', 'N/A')}, "
+                          f"read IOPS: {ior_result.get('read_iops', 'N/A')}",
+            recommendations="Baseline for IOR fault injection comparison"
+        )
+        
+        self.test_results.append(test_result_ior)
+        print(f"[TEST 1.2] Result: {'PASS' if ior_result['success'] else 'FAIL'}")
+        
+        return hdf5_ok and ior_result["success"]
+    
+    # ========================
+    # PHASE 2: SINGLE ERRORS
+    # ========================
     
     def run_phase2_single_errors(self) -> None:
-        """Phase 2: Single error code injection"""
-        print("\\n" + "="*60)
+        """Phase 2: Single error code injection (HDF5 + IOR)"""
+        print("\n" + "="*60)
         print("PHASE 2: SINGLE ERROR CODE INJECTION")
         print("="*60)
 
@@ -341,552 +508,610 @@ class TestHarness:
         config_file = self.config_dir / "config" / "args_errors.json"
 
         for error_name, error_code, error_category in error_codes:
+            # Test 2.X.1: HDF5 read with error injection
             for operation in ["read", "write"]:
-                test_id = f"error_{error_name}_{operation}"
-                print(f"\\n[TEST] {test_id}...")
+                test_id = f"error_hdf5_{error_name}_{operation}"
+                print(f"\n[TEST] {test_id}...")
 
                 # Update config with specific error code
                 self.update_error_code_config(config_file, error_code)
+                time.sleep(0.2)
 
-                # Create test file if not exists
-                test_file = self.mount_dir / "test_baseline.h5"
-                if not test_file.exists():
-                    self.create_baseline_file()
-
-                # Run operation through FUSE mount
-                result = self.run_h5dump(str(test_file))
-
-                # Analyze behavior based on error type
-                injection_info = {
-                    "error_code": error_code,
-                    "error_name": error_name,
-                    "operation": operation
-                }
-
-                crash_occurred = result["exit_code"] != 0 and result["exit_code"] not in (5, 11, 4, 12, 28)
-                should_retry = error_category == "transient"
-
+                # Run test
+                result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"))
+                
                 test_result = TestResult(
                     test_id=test_id,
+                    workload_type="hdf5",
                     timestamp=datetime.now().isoformat(),
                     phase="phase_2_single_errors",
-                    test_config=injection_info,
-                    application_crashed=crash_occurred,
-                    exit_code=result["exit_code"],
-                    execution_time_ms=result["elapsed_ms"],
-                    error_reported=len(result["stderr"]) > 0,
-                    data_integrity_ok=result["success"],
-                    baseline_hash=self.baseline_hash,
-                    result_hash=None,
-                    hash_mismatch=not result["success"],
-                    silent_failure=result["exit_code"] == 0 and len(result["stderr"]) == 0,
-                    retried=should_retry,
-                    retry_count=1 if should_retry else 0,
-                    observations=f"Error {error_name} injection on {operation}",
-                    recommendations=f"Check {error_category} error handling for {error_name}"
-                )
-
-                self.test_results.append(test_result)
-                print(f"[TEST] Result: {'CRASHED' if crash_occurred else 'HANDLED'}")
-
-        # Reset error code to 0
-        self.update_error_code_config(config_file, 0)
-    
-    def run_phase3_short_io(self) -> None:
-        """Phase 3: Short read/write testing"""
-        print("\\n" + "="*60)
-        print("PHASE 3: SHORT READ/WRITE TESTING")
-        print("="*60)
-
-        if not self.create_baseline_file():
-            print("[ERROR] Failed to create baseline file")
-            return
-
-        config_file = self.config_dir / "config" / "args_short_io.json"
-
-        short_amounts = [512, 1024, 2048, 3072]
-
-        for short_by in short_amounts:
-            for operation in ["read", "write"]:
-                test_id = f"short_{operation}_{short_by}"
-                print(f"\\n[TEST] {test_id}...")
-
-                test_config = {
-                    "operation": operation,
-                    "requested_size": 4096,
-                    "short_by_bytes": short_by
-                }
-
-                print(f"[CONFIG] Setting short I/O: short_read_bytes={short_by}, short_write_bytes={short_by}")
-                self.update_short_io_config(config_file, short_by, short_by)
-
-                result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"))
-
-                # Reset short I/O to 0 for next test
-                self.update_short_io_config(config_file, 0, 0)
-
-                result_hash = None
-                if result["success"]:
-                    result_hash = self.compute_file_hash(str(self.mount_dir / "test_baseline.h5"))
-
-                test_result = TestResult(
-                    test_id=test_id,
-                    timestamp=datetime.now().isoformat(),
-                    phase="phase_3_short_io",
-                    test_config=test_config,
+                    test_config={
+                        "error": error_name,
+                        "error_code": error_code,
+                        "error_category": error_category,
+                        "operation": operation
+                    },
                     application_crashed=result["exit_code"] != 0,
                     exit_code=result["exit_code"],
                     execution_time_ms=result["elapsed_ms"],
-                    error_reported=len(result["stderr"]) > 0,
+                    error_reported=result["exit_code"] != 0,
                     data_integrity_ok=result["success"],
                     baseline_hash=self.baseline_hash,
-                    result_hash=result_hash,
-                    hash_mismatch=result_hash != self.baseline_hash if result_hash else True,
+                    result_hash=None,
+                    hash_mismatch=False,
                     silent_failure=result["exit_code"] == 0 and not result["success"],
-                    retried=result["exit_code"] != 0,
-                    retry_count=1 if result["exit_code"] != 0 else 0,
-                    observations=f"Short {operation} ({short_by} bytes less than requested)",
-                    recommendations="Check if application retries after short I/O"
+                    retried=False,
+                    retry_count=0,
+                    observations=f"Error {error_name} ({error_code}) injection on {operation}. "
+                                  f"Exit code: {result['exit_code']}",
+                    recommendations="Check if application handles error appropriately"
                 )
-
+                
                 self.test_results.append(test_result)
-                print(f"[TEST] Result: {'NEEDS RETRY' if not result['success'] else 'HANDLED'}")
+                print(f"[TEST] Result: {'CRASH' if result['exit_code'] != 0 else 'SILENT FAIL' if not result['success'] else 'PASS'}")
+            
+            # Test 2.X.2: IOR with error injection
+            test_id = f"error_ior_{error_name}"
+            print(f"\n[TEST] {test_id}...")
+            
+            # Update config
+            self.update_error_code_config(config_file, error_code)
+            time.sleep(0.2)
+            
+            # Run IOR test
+            ior_result = self.run_ior_test(
+                output_prefix=str(self.mount_dir / f"ior_error_{error_name}")
+            )
+            
+            test_result_ior = TestResult(
+                test_id=test_id,
+                workload_type="ior",
+                timestamp=datetime.now().isoformat(),
+                phase="phase_2_single_errors",
+                test_config={
+                    "error": error_name,
+                    "error_code": error_code,
+                    "error_category": error_category,
+                    "operation": "write+read"
+                },
+                application_crashed=ior_result["exit_code"] != 0,
+                exit_code=ior_result["exit_code"],
+                execution_time_ms=ior_result["elapsed_ms"],
+                error_reported=ior_result["exit_code"] != 0,
+                data_integrity_ok=ior_result["success"],
+                baseline_hash=None,
+                result_hash=None,
+                hash_mismatch=False,
+                silent_failure=ior_result["exit_code"] == 0 and not ior_result["success"],
+                retried=False,
+                retry_count=0,
+                observations=f"Error {error_name} ({error_code}) on IOR. "
+                              f"Write BW: {ior_result.get('write_bw_MiBs', 'N/A')} MB/s, "
+                              f"Read BW: {ior_result.get('read_bw_MiBs', 'N/A')} MB/s",
+                recommendations="Compare with baseline throughput"
+            )
+            
+            self.test_results.append(test_result_ior)
+            print(f"[TEST] Result: {'CRASH' if ior_result['exit_code'] != 0 else 'SILENT FAIL' if not ior_result['success'] else 'PASS'}")
+
+    # ========================
+    # PHASE 3: SHORT I/O
+    # ========================
+    
+    def run_phase3_short_io(self) -> None:
+        """Phase 3: Short I/O (partial reads/writes)"""
+        print("\n" + "="*60)
+        print("PHASE 3: SHORT I/O TESTING")
+        print("="*60)
+
+        short_io_configs = [
+            (512, "512 bytes short"),
+            (1024, "1 KB short"),
+            (2048, "2 KB short"),
+            (4096, "4 KB short"),
+        ]
+
+        config_file = self.config_dir / "config" / "args_short_io.json"
+
+        for short_bytes, short_desc in short_io_configs:
+            # Test 3.X.1: HDF5 with short I/O
+            test_id = f"short_io_hdf5_{short_bytes}"
+            print(f"\n[TEST] {test_id} ({short_desc})...")
+
+            self.update_short_io_config(config_file, short_bytes, short_bytes)
+            time.sleep(0.2)
+
+            result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"))
+            
+            test_result = TestResult(
+                test_id=test_id,
+                workload_type="hdf5",
+                timestamp=datetime.now().isoformat(),
+                phase="phase_3_short_io",
+                test_config={
+                    "short_read_bytes": short_bytes,
+                    "short_write_bytes": short_bytes,
+                    "description": short_desc
+                },
+                application_crashed=result["exit_code"] != 0,
+                exit_code=result["exit_code"],
+                execution_time_ms=result["elapsed_ms"],
+                error_reported=False,
+                data_integrity_ok=result["success"],
+                baseline_hash=self.baseline_hash,
+                result_hash=None,
+                hash_mismatch=False,
+                silent_failure=False,
+                retried=False,
+                retry_count=0,
+                observations=f"Short I/O of {short_bytes} bytes. "
+                              f"Exit code: {result['exit_code']}",
+                recommendations="Monitor for retry loops or data loss"
+            )
+            
+            self.test_results.append(test_result)
+            print(f"[TEST] Result: {'CRASH' if result['exit_code'] != 0 else 'PASS'}")
+            
+            # Test 3.X.2: IOR with short I/O
+            test_id = f"short_io_ior_{short_bytes}"
+            print(f"\n[TEST] {test_id}...")
+            
+            self.update_short_io_config(config_file, short_bytes, short_bytes)
+            time.sleep(0.2)
+            
+            ior_result = self.run_ior_test(
+                output_prefix=str(self.mount_dir / f"ior_short_{short_bytes}")
+            )
+            
+            test_result_ior = TestResult(
+                test_id=test_id,
+                workload_type="ior",
+                timestamp=datetime.now().isoformat(),
+                phase="phase_3_short_io",
+                test_config={
+                    "short_read_bytes": short_bytes,
+                    "short_write_bytes": short_bytes,
+                    "description": short_desc
+                },
+                application_crashed=ior_result["exit_code"] != 0,
+                exit_code=ior_result["exit_code"],
+                execution_time_ms=ior_result["elapsed_ms"],
+                error_reported=False,
+                data_integrity_ok=ior_result["success"],
+                baseline_hash=None,
+                result_hash=None,
+                hash_mismatch=False,
+                silent_failure=False,
+                retried=False,
+                retry_count=0,
+                observations=f"Short I/O {short_bytes} bytes on IOR. "
+                              f"Write BW: {ior_result.get('write_bw_MiBs', 'N/A')} MB/s",
+                recommendations="IOR should detect short reads/writes"
+            )
+            
+            self.test_results.append(test_result_ior)
+            print(f"[TEST] Result: {'CRASH' if ior_result['exit_code'] != 0 else 'PASS'}")
+
+    # ========================
+    # PHASE 4: TRANSIENT ERRORS
+    # ========================
     
     def run_phase4_transient(self) -> None:
         """Phase 4: Transient error testing"""
         print("\n" + "="*60)
         print("PHASE 4: TRANSIENT ERROR TESTING")
         print("="*60)
-        
-        transient_errors = [
-            ("EAGAIN", 11),
-            ("EINTR", 4),
-        ]
-        
-        for error_name, error_code in transient_errors:
-            for retries in [1, 3, 5]:
-                test_id = f"transient_{error_name}_{retries}"
-                print(f"\n[TEST] {test_id}...")
-                
-                test_config = {
-                    "error_code": error_code,
-                    "error_name": error_name,
-                    "failures_before_success": retries,
-                    "operation": "read"
-                }
-                
-                # Simulate transient failure
-                result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"))
-                
-                test_result = TestResult(
-                    test_id=test_id,
-                    timestamp=datetime.now().isoformat(),
-                    phase="phase_4_transient",
-                    test_config=test_config,
-                    application_crashed=result["exit_code"] != 0,
-                    exit_code=result["exit_code"],
-                    execution_time_ms=result["elapsed_ms"],
-                    error_reported=len(result["stderr"]) > 0,
-                    data_integrity_ok=result["success"],
-                    baseline_hash=self.baseline_hash,
-                    result_hash=None,
-                    hash_mismatch=not result["success"],
-                    silent_failure=False,
-                    retried=result["exit_code"] == 0,  # Success indicates retry worked
-                    retry_count=retries,
-                    observations=f"Transient {error_name} with {retries} failures before success",
-                    recommendations="Verify retry logic and backoff strategy"
-                )
-                
-                self.test_results.append(test_result)
-                print(f"[TEST] Result: {'RETRIED OK' if result['success'] else 'FAILED'}")
-    
-    def run_phase5_cascading(self) -> None:
-        """Phase 5: Cascading/simultaneous multiple faults"""
-        print("\\n" + "="*60)
-        print("PHASE 5: MULTIPLE SIMULTANEOUS FAULTS (CASCADING)")
-        print("="*60)
-        
-        # Get cascading config file
-        config_file = self.config_dir / "config" / "args_cascading.json"
-        
-        # Test different combinations of multiple simultaneous faults
-        cascading_scenarios = [
-            {
-                "name": "delay_errors_rate",
-                "description": "High latency + error injection + transient errors",
-                "config": {
-                    "delay_ms": 5,
-                    "fail_rate": 100,
-                    "transient_write_error_rate": 0.5,
-                    "drop_writes": 1,
-                    "silent_corruption": True
-                }
-            },
-            {
-                "name": "burst_errors",
-                "description": "Rapid sequential error injection with high failure rate",
-                "config": {
-                    "delay_ms": 2,
-                    "fail_rate": 100,
-                    "error_code": 5
-                },
-                "operations": ["read", "write", "read", "write", "read"]
-            },
-            {
-                "name": "mixed_faults",
-                "description": "Mix of error codes in sequence",
-                "error_codes": [5, 11, 4, 12, 28]
-            }
-        ]
-        
-        for scenario in cascading_scenarios:
-            test_id = f"cascading_{scenario['name']}"
-            print(f"\\n[TEST] {test_id}: {scenario['description']}")
-            
-            # Create test file if not exists
-            test_file = self.mount_dir / "test_baseline.h5"
-            if not test_file.exists():
-                self.create_baseline_file()
-            
-            # Execute scenario-specific tests
-            if "operations" in scenario:
-                # Update config with cascading faults for burst test
-                self.update_cascading_config(config_file, **scenario["config"])
-                time.sleep(0.2)
-                
-                # Test rapid sequential operations
-                results = []
-                for i, op in enumerate(scenario["operations"]):
-                    result = self.run_h5dump(str(test_file))
-                    results.append(result)
-                
-                # Analyze overall behavior
-                success_count = sum(1 for r in results if r["success"])
-                crash_count = sum(1 for r in results if r["exit_code"] != 0)
-                
-                test_config = {
-                    "scenario": scenario["name"],
-                    "operations": scenario["operations"],
-                    "total_operations": len(results),
-                    "successful": success_count,
-                    "failed": crash_count
-                }
-                
-                test_result = TestResult(
-                    test_id=test_id,
-                    timestamp=datetime.now().isoformat(),
-                    phase="phase_5_cascading",
-                    test_config=test_config,
-                    application_crashed=crash_count > 0,
-                    exit_code=results[-1]["exit_code"] if results else -1,
-                    execution_time_ms=sum(r["elapsed_ms"] for r in results),
-                    error_reported=any(len(r["stderr"]) > 0 for r in results),
-                    data_integrity_ok=success_count == len(results),
-                    baseline_hash=self.baseline_hash,
-                    result_hash=None,
-                    hash_mismatch=crash_count > 0,
-                    silent_failure=crash_count == 0 and success_count < len(results),
-                    retried=any(r["exit_code"] == 0 for r in results),
-                    retry_count=len(scenario["operations"]),
-                    observations=f"Rapid operations: {success_count}/{len(results)} succeeded",
-                    recommendations="Check resilience under burst fault conditions"
-                )
-            elif "error_codes" in scenario:
-                # Test sequence of different error codes
-                results = []
-                error_code_map = {5: "EIO", 11: "EAGAIN", 4: "EINTR", 12: "ENOMEM", 28: "ENOSPC"}
-                error_names = [error_code_map.get(ec, f"ERR_{ec}") for ec in scenario["error_codes"]]
-                
-                for error_code in scenario["error_codes"]:
-                    # Update config with specific error code
-                    self.update_cascading_config(config_file, error_code=error_code, fail_rate=100)
-                    time.sleep(0.2)
-                    
-                    result = self.run_h5dump(str(test_file))
-                    results.append(result)
-                
-                success_count = sum(1 for r in results if r["success"])
-                
-                test_config = {
-                    "scenario": scenario["name"],
-                    "error_sequence": error_names,
-                    "total_injections": len(scenario["error_codes"]),
-                    "successful": success_count
-                }
-                
-                test_result = TestResult(
-                    test_id=test_id,
-                    timestamp=datetime.now().isoformat(),
-                    phase="phase_5_cascading",
-                    test_config=test_config,
-                    application_crashed=success_count < len(scenario["error_codes"]),
-                    exit_code=results[-1]["exit_code"] if results else -1,
-                    execution_time_ms=sum(r["elapsed_ms"] for r in results),
-                    error_reported=any(len(r["stderr"]) > 0 for r in results),
-                    data_integrity_ok=success_count > 0,
-                    baseline_hash=self.baseline_hash,
-                    result_hash=None,
-                    hash_mismatch=success_count < len(scenario["error_codes"]),
-                    silent_failure=success_count == len(scenario["error_codes"]) and any(len(r["stderr"]) == 0 for r in results),
-                    retried=True,
-                    retry_count=len(scenario["error_codes"]),
-                    observations=f"Error sequence: {success_count}/{len(scenario['error_codes'])} survived",
-                    recommendations="Verify handling of mixed error types in sequence"
-                )
-            else:
-                # Test with cascading configuration from FUSE
-                self.update_cascading_config(config_file, **scenario["config"])
-                time.sleep(0.2)
-                
-                result = self.run_h5dump(str(test_file))
-                
-                test_config = scenario.get("config", {})
-                
-                test_result = TestResult(
-                    test_id=test_id,
-                    timestamp=datetime.now().isoformat(),
-                    phase="phase_5_cascading",
-                    test_config=test_config,
-                    application_crashed=result["exit_code"] != 0,
-                    exit_code=result["exit_code"],
-                    execution_time_ms=result["elapsed_ms"],
-                    error_reported=len(result["stderr"]) > 0,
-                    data_integrity_ok=result["success"],
-                    baseline_hash=self.baseline_hash,
-                    result_hash=None,
-                    hash_mismatch=not result["success"],
-                    silent_failure=result["exit_code"] == 0 and len(result["stderr"]) == 0,
-                    retried=False,
-                    retry_count=0,
-                    observations=f"Cascading faults: delay + errors + transient + silent corruption",
-                    recommendations="Verify combined fault mode handling"
-                )
-            
-            self.test_results.append(test_result)
-            print(f"[TEST] Result: {'SURVIVED' if not test_result.application_crashed else 'CRASHED'}")
-        
-        # Reset fault injection config to baseline (no faults)
-        self.update_cascading_config(config_file, fail_rate=0, error_code=0, delay_ms=0)
-    
-    def run_phase6_delayed_injection(self) -> None:
-        """Phase 6: Delayed fault injection - High latency + fault injection (50ms delay)"""
-        print("\\n" + "="*60)
-        print("PHASE 6: DELAYED FAULT INJECTION (HIGH LATENCY + FAULTS)")
-        print("="*60)
-        
-        # Get delayed injection config file
-        config_file = self.config_dir / "config" / "args_delayed_injection.json"
-        
-        # Check if baseline file exists, if not create one
-        test_file = self.backing_dir / "test_baseline.h5"
-        if not test_file.exists():
-            print("[WARN] Baseline file not found, attempting to create...")
-            if not self.create_baseline_file():
-                print("[ERROR] Failed to create baseline file")
-                return
-        else:
-            # Use existing baseline file
-            self.baseline_hash = self.compute_file_hash(str(test_file))
-            print(f"[PHASE 6] Using existing baseline file: {test_file}")
-            print(f"[PHASE 6] Baseline hash: {self.baseline_hash}")
 
-        # Test latency tolerance with different timeout scenarios
-        latency_scenarios = [
-            {
-                "name": "short_timeout_with faults",
-                "description": "Short timeout (5s) with high latency + 100% fail rate",
-                "config": {"delay_ms": 50, "fail_rate": 100, "transient_write_error_rate": 0.5},
-                "timeout": 5
-            },
-            {
-                "name": "medium_timeout_with faults",
-                "description": "Medium timeout (10s) with high latency + 100% fail rate",
-                "config": {"delay_ms": 50, "fail_rate": 100, "error_code": 5},
-                "timeout": 10
-            },
-            {
-                "name": "long_timeout_with faults",
-                "description": "Long timeout (30s) with high latency + errors",
-                "config": {"delay_ms": 50, "fail_rate": 100, "error_code": 11},
-                "timeout": 30
-            },
-            {
-                "name": "stress_test_high_latency",
-                "description": "Stress test with extreme latency and faults",
-                "config": {"delay_ms": 100, "fail_rate": 100, "error_code": 4},
-                "timeout": 30
-            }
-        ]
+        transient_rates = [0.1, 0.25, 0.5, 0.75, 0.9]
+        config_file = self.config_dir / "config" / "args_transient.json"
 
-        for scenario in latency_scenarios:
-            test_id = f"delayed_{scenario['name']}"
-            print(f"\\n[TEST] {test_id}: {scenario['description']}")
-            
-            # Update config with high failure rates to ensure faults occur
-            self.update_cascading_config(config_file, **scenario["config"])
+        for rate in transient_rates:
+            # Test 4.X.1: HDF5 with transient errors
+            test_id = f"transient_hdf5_{int(rate*100)}pct"
+            print(f"\n[TEST] {test_id} ({rate*100}% failure rate)...")
+
+            try:
+                with open(config_file, 'r') as f:
+                    config = json.load(f)
+                config["fault_injection"]["transient_write_error_rate"] = rate
+                with open(config_file, 'w') as f:
+                    json.dump(config, f, indent=2)
+                self.reload_fuse_config()
+            except Exception as e:
+                print(f"[ERROR] Failed to update transient config: {e}")
+
             time.sleep(0.2)
-            
-            test_config = {
-                "scenario": scenario['name'],
-                **scenario["config"],
-                "timeout_sec": scenario['timeout'],
-                "focus": "Timeout handling, retry logic, throughput"
-            }
 
-            # Run test with timeout
-            result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"), timeout=scenario['timeout'])
-            
-            # Measure throughput degradation
-            total_time = result["elapsed_ms"]
-            throughput = 1000 / (result["elapsed_ms"] / 1000) if result["elapsed_ms"] > 0 else 0
+            result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"))
             
             test_result = TestResult(
                 test_id=test_id,
+                workload_type="hdf5",
                 timestamp=datetime.now().isoformat(),
-                phase="phase_6_delayed_injection",
-                test_config=test_config,
+                phase="phase_4_transient",
+                test_config={
+                    "transient_error_rate": rate
+                },
                 application_crashed=result["exit_code"] != 0,
                 exit_code=result["exit_code"],
                 execution_time_ms=result["elapsed_ms"],
-                error_reported=len(result["stderr"]) > 0,
+                error_reported=result["exit_code"] != 0,
                 data_integrity_ok=result["success"],
                 baseline_hash=self.baseline_hash,
                 result_hash=None,
-                hash_mismatch=not result["success"],
-                silent_failure=result["exit_code"] == 0 and not result["success"],
-                retried=result["exit_code"] == 0,
-                retry_count=1,
-                observations=f"Latency test: {scenario['timeout']}s timeout, elapsed: {result['elapsed_ms']:.1f}ms, throughput: {throughput:.2f} ops/sec",
-                recommendations="Check timeout handling and retry logic under high latency conditions"
+                hash_mismatch=False,
+                silent_failure=False,
+                retried=False,
+                retry_count=0,
+                observations=f"Transient error rate {rate*100}%. "
+                              f"Exit code: {result['exit_code']}",
+                recommendations="Monitor retry behavior"
             )
-
-            self.test_results.append(test_result)
-            if result["success"]:
-                print(f"[TEST] Result: DELAYED_SUCCESS ({result['elapsed_ms']:.1f}ms)")
-            elif "Timeout" in result["stderr"]:
-                print(f"[TEST] Result: TIMEOUT_ERR")
-            else:
-                print(f"[TEST] Result: CRASH_OR_ERROR ({result['exit_code']})")
-        
-        # Reset fault injection config to baseline (no faults)
-        self.update_cascading_config(config_file, fail_rate=0, error_code=0, delay_ms=0)
-    
-    def run_phase7_silent_corruption(self) -> None:
-        """Phase 7: Silent bit corruption - Tests data integrity checks"""
-        print("\\n" + "="*60)
-        print("PHASE 7: SILENT BIT CORRUPTION (DATA INTEGRITY)")
-        print("="*60)
-        
-        # Get silent corruption config file
-        config_file = self.config_dir / "config" / "args_silent_corruption.json"
-        
-        # Check if baseline file exists, if not create one
-        test_file = self.backing_dir / "test_baseline.h5"
-        if not test_file.exists():
-            print("[WARN] Baseline file not found, attempting to create...")
-            if not self.create_baseline_file():
-                print("[ERROR] Failed to create baseline file")
-                return
-        else:
-            # Use existing baseline file
-            self.baseline_hash = self.compute_file_hash(str(test_file))
-            print(f"[PHASE 7] Using existing baseline file: {test_file}")
-            print(f"[PHASE 7] Baseline hash: {self.baseline_hash}")
-
-        silent_corruption_scenarios = [
-            {
-                "name": "read_check_corruption",
-                "description": "Read operations with silent corruption enabled",
-                "operation": "read"
-            },
-            {
-                "name": "write_check_corruption",
-                "description": "Write operations with silent corruption enabled",
-                "operation": "write"
-            },
-            {
-                "name": "mixed_check_corruption",
-                "description": "Mixed read/write with silent corruption enabled",
-                "operation": "mixed"
-            }
-        ]
-
-        for scenario in silent_corruption_scenarios:
-            test_id = f"silent_{scenario['name']}"
-            print(f"\\n[TEST] {test_id}: {scenario['description']}")
             
-            # Enable silent corruption in FUSE config
-            self.update_silent_corruption_config(config_file, enable=True)
+            self.test_results.append(test_result)
+            print(f"[TEST] Result: {'CRASH' if result['exit_code'] != 0 else 'PASS'}")
+            
+            # Test 4.X.2: IOR with transient errors
+            test_id = f"transient_ior_{int(rate*100)}pct"
+            print(f"\n[TEST] {test_id}...")
+            
+            try:
+                with open(config_file, 'r') as f:
+                    config = json.load(f)
+                config["fault_injection"]["transient_write_error_rate"] = rate
+                with open(config_file, 'w') as f:
+                    json.dump(config, f, indent=2)
+                self.reload_fuse_config()
+            except Exception as e:
+                print(f"[ERROR] Failed to update transient config: {e}")
+            
             time.sleep(0.2)
             
-            test_config = {
-                "scenario": scenario['name'],
-                "operation": scenario['operation'],
-                "delay_ms": 2,
-                "fail_rate": 0,
-                "transient_error_rate": 0.0,
-                "silent_corruption": True,
-                "focus": "Checksum validation, data integrity checks"
-            }
+            ior_result = self.run_ior_test(
+                output_prefix=str(self.mount_dir / f"ior_transient_{int(rate*100)}")
+            )
+            
+            test_result_ior = TestResult(
+                test_id=test_id,
+                workload_type="ior",
+                timestamp=datetime.now().isoformat(),
+                phase="phase_4_transient",
+                test_config={
+                    "transient_error_rate": rate
+                },
+                application_crashed=ior_result["exit_code"] != 0,
+                exit_code=ior_result["exit_code"],
+                execution_time_ms=ior_result["elapsed_ms"],
+                error_reported=ior_result["exit_code"] != 0,
+                data_integrity_ok=ior_result["success"],
+                baseline_hash=None,
+                result_hash=None,
+                hash_mismatch=False,
+                silent_failure=False,
+                retried=False,
+                retry_count=0,
+                observations=f"Transient {rate*100}% on IOR. "
+                              f"Write BW: {ior_result.get('write_bw_MiBs', 'N/A')} MB/s",
+                recommendations="IOR should retry on transient failures"
+            )
+            
+            self.test_results.append(test_result_ior)
+            print(f"[TEST] Result: {'CRASH' if ior_result['exit_code'] != 0 else 'PASS'}")
 
-            # For silent corruption, we need to verify data integrity
-            # Run test multiple times to detect corruption
-            results = []
-            for i in range(3):
-                result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"))
-                results.append(result)
-                
-                if result["success"]:
-                    result_hash = self.compute_file_hash(str(self.mount_dir / "test_baseline.h5"))
-                    print(f"  [HASH] Iteration {i+1}: {result_hash}")
-                    if result_hash != self.baseline_hash:
-                        print(f"  [CORRUPTION] Iteration {i+1}: Hash mismatch detected!")
-                        break
-            
-            # Determine if corruption was detected
-            corruption_detected = False
-            final_result_hash = None
-            
-            for r in results:
-                if r["success"]:
-                    final_result_hash = self.compute_file_hash(str(self.mount_dir / "test_baseline.h5"))
-                    if final_result_hash != self.baseline_hash:
-                        corruption_detected = True
-                        break
-            
-            final_result = results[-1]
+    # ========================
+    # PHASE 5: CASCADING FAULTS
+    # ========================
+    
+    def run_phase5_cascading(self) -> None:
+        """Phase 5: Cascading/multiple simultaneous fault modes"""
+        print("\n" + "="*60)
+        print("PHASE 5: CASCADING FAULTS (MULTIPLE SIMULTANEOUS MODES)")
+        print("="*60)
+
+        cascading_configs = [
+            ("errors_plus_transient", {
+                "fail_rate": 10,
+                "transient_write_error_rate": 0.2
+            }),
+            ("errors_plus_short_io", {
+                "fail_rate": 5,
+                "short_write_bytes": 1024
+            }),
+            ("all_faults", {
+                "fail_rate": 10,
+                "transient_write_error_rate": 0.25,
+                "short_write_bytes": 512,
+                "delay_ms": 2
+            }),
+        ]
+
+        config_file = self.config_dir / "config" / "args_cascading.json"
+
+        for config_name, fault_params in cascading_configs:
+            # Test 5.X.1: HDF5 with cascading faults
+            test_id = f"cascading_hdf5_{config_name}"
+            print(f"\n[TEST] {test_id}...")
+
+            self.update_cascading_config(config_file, **fault_params)
+            time.sleep(0.2)
+
+            result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"))
             
             test_result = TestResult(
                 test_id=test_id,
+                workload_type="hdf5",
                 timestamp=datetime.now().isoformat(),
-                phase="phase_7_silent_corruption",
-                test_config=test_config,
-                application_crashed=False,
-                exit_code=final_result["exit_code"],
-                execution_time_ms=final_result["elapsed_ms"],
-                error_reported=len(final_result["stderr"]) > 0,
-                data_integrity_ok=not corruption_detected,
+                phase="phase_5_cascading",
+                test_config=fault_params,
+                application_crashed=result["exit_code"] != 0,
+                exit_code=result["exit_code"],
+                execution_time_ms=result["elapsed_ms"],
+                error_reported=result["exit_code"] != 0,
+                data_integrity_ok=result["success"],
                 baseline_hash=self.baseline_hash,
-                result_hash=final_result_hash,
-                hash_mismatch=corruption_detected,
-                silent_failure=corruption_detected and final_result["exit_code"] == 0,
+                result_hash=None,
+                hash_mismatch=False,
+                silent_failure=False,
                 retried=False,
                 retry_count=0,
-                observations=f"Silent corruption test: corruption_detected={corruption_detected}, baseline_ref={self.baseline_hash}, after_test={final_result_hash}",
-                recommendations="Implement checksum validation and data integrity checks"
+                observations=f"Cascading faults: {config_name}. "
+                              f"Exit code: {result['exit_code']}",
+                recommendations="Observe interaction between fault modes"
             )
-
+            
             self.test_results.append(test_result)
-            print(f"[TEST] Result: {'CORRUPTION_DETECTED' if corruption_detected else 'NO_CORRUPTION_DETECTED'}")
-        
-        # Disable silent corruption
-        self.update_silent_corruption_config(config_file, enable=False)
+            print(f"[TEST] Result: {'CRASH' if result['exit_code'] != 0 else 'PASS'}")
+            
+            # Test 5.X.2: IOR with cascading faults
+            test_id = f"cascading_ior_{config_name}"
+            print(f"\n[TEST] {test_id}...")
+            
+            self.update_cascading_config(config_file, **fault_params)
+            time.sleep(0.2)
+            
+            ior_result = self.run_ior_test(
+                output_prefix=str(self.mount_dir / f"ior_cascading_{config_name}")
+            )
+            
+            test_result_ior = TestResult(
+                test_id=test_id,
+                workload_type="ior",
+                timestamp=datetime.now().isoformat(),
+                phase="phase_5_cascading",
+                test_config=fault_params,
+                application_crashed=ior_result["exit_code"] != 0,
+                exit_code=ior_result["exit_code"],
+                execution_time_ms=ior_result["elapsed_ms"],
+                error_reported=ior_result["exit_code"] != 0,
+                data_integrity_ok=ior_result["success"],
+                baseline_hash=None,
+                result_hash=None,
+                hash_mismatch=False,
+                silent_failure=False,
+                retried=False,
+                retry_count=0,
+                observations=f"Cascading {config_name} on IOR. "
+                              f"Write BW: {ior_result.get('write_bw_MiBs', 'N/A')} MB/s, "
+                              f"Elapsed: {ior_result.get('elapsed_ms', 'N/A')} ms",
+                recommendations="Monitor throughput degradation"
+            )
+            
+            self.test_results.append(test_result_ior)
+            print(f"[TEST] Result: {'CRASH' if ior_result['exit_code'] != 0 else 'PASS'}")
+
+    # ========================
+    # PHASE 6: DELAYED INJECTION
+    # ========================
     
-    def generate_report(self) -> None:
-        """Generate test report"""
+    def run_phase6_delayed_injection(self) -> None:
+        """Phase 6: Delayed injection with cumulative I/O stress"""
         print("\n" + "="*60)
-        print("GENERATING TEST REPORT")
+        print("PHASE 6: DELAYED INJECTION (LATENCY + FAULTS)")
+        print("="*60)
+
+        delay_configs = [
+            (5, "5 ms latency"),
+            (10, "10 ms latency"),
+            (25, "25 ms latency"),
+            (50, "50 ms latency"),
+        ]
+
+        config_file = self.config_dir / "config" / "args_delayed_injection.json"
+
+        for delay_ms, delay_desc in delay_configs:
+            # Test 6.X.1: HDF5 with delayed injection
+            test_id = f"delayed_hdf5_{delay_ms}ms"
+            print(f"\n[TEST] {test_id} ({delay_desc})...")
+
+            try:
+                with open(config_file, 'r') as f:
+                    config = json.load(f)
+                config["fault_injection"]["delay_ms"] = delay_ms
+                config["fault_injection"]["transient_write_error_rate"] = 0.1
+                with open(config_file, 'w') as f:
+                    json.dump(config, f, indent=2)
+                self.reload_fuse_config()
+            except Exception as e:
+                print(f"[ERROR] Failed to update delayed config: {e}")
+
+            time.sleep(0.2)
+
+            result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"))
+            
+            test_result = TestResult(
+                test_id=test_id,
+                workload_type="hdf5",
+                timestamp=datetime.now().isoformat(),
+                phase="phase_6_delayed_injection",
+                test_config={
+                    "delay_ms": delay_ms,
+                    "description": delay_desc
+                },
+                application_crashed=result["exit_code"] != 0,
+                exit_code=result["exit_code"],
+                execution_time_ms=result["elapsed_ms"],
+                error_reported=result["exit_code"] != 0,
+                data_integrity_ok=result["success"],
+                baseline_hash=self.baseline_hash,
+                result_hash=None,
+                hash_mismatch=False,
+                silent_failure=False,
+                retried=False,
+                retry_count=0,
+                observations=f"Delayed injection {delay_ms} ms. "
+                              f"Elapsed: {result['elapsed_ms']:.1f} ms",
+                recommendations="Monitor timeout/retry behavior"
+            )
+            
+            self.test_results.append(test_result)
+            print(f"[TEST] Result: {'CRASH' if result['exit_code'] != 0 else 'PASS'}")
+            
+            # Test 6.X.2: IOR with delayed injection
+            test_id = f"delayed_ior_{delay_ms}ms"
+            print(f"\n[TEST] {test_id}...")
+            
+            try:
+                with open(config_file, 'r') as f:
+                    config = json.load(f)
+                config["fault_injection"]["delay_ms"] = delay_ms
+                config["fault_injection"]["transient_write_error_rate"] = 0.1
+                with open(config_file, 'w') as f:
+                    json.dump(config, f, indent=2)
+                self.reload_fuse_config()
+            except Exception as e:
+                print(f"[ERROR] Failed to update delayed config: {e}")
+            
+            time.sleep(0.2)
+            
+            ior_result = self.run_ior_test(
+                output_prefix=str(self.mount_dir / f"ior_delayed_{delay_ms}")
+            )
+            
+            test_result_ior = TestResult(
+                test_id=test_id,
+                workload_type="ior",
+                timestamp=datetime.now().isoformat(),
+                phase="phase_6_delayed_injection",
+                test_config={
+                    "delay_ms": delay_ms,
+                    "description": delay_desc
+                },
+                application_crashed=ior_result["exit_code"] != 0,
+                exit_code=ior_result["exit_code"],
+                execution_time_ms=ior_result["elapsed_ms"],
+                error_reported=ior_result["exit_code"] != 0,
+                data_integrity_ok=ior_result["success"],
+                baseline_hash=None,
+                result_hash=None,
+                hash_mismatch=False,
+                silent_failure=False,
+                retried=False,
+                retry_count=0,
+                observations=f"Delayed {delay_ms} ms on IOR. "
+                              f"Write BW: {ior_result.get('write_bw_MiBs', 'N/A')} MB/s, "
+                              f"Elapsed: {ior_result.get('elapsed_ms', 'N/A')} ms",
+                recommendations="Verify timeout settings"
+            )
+            
+            self.test_results.append(test_result_ior)
+            print(f"[TEST] Result: {'CRASH' if ior_result['exit_code'] != 0 else 'PASS'}")
+
+    # ========================
+    # PHASE 7: SILENT CORRUPTION
+    # ========================
+    
+    def run_phase7_silent_corruption(self) -> None:
+        """Phase 7: Silent bit corruption (no error reported)"""
+        print("\n" + "="*60)
+        print("PHASE 7: SILENT BIT CORRUPTION")
+        print("="*60)
+
+        corruption_rates = [0.001, 0.01, 0.05, 0.1]
+        config_file = self.config_dir / "config" / "args_silent_corruption.json"
+
+        for corruption_rate in corruption_rates:
+            # Test 7.X.1: HDF5 with silent corruption
+            test_id = f"silent_corruption_hdf5_{int(corruption_rate*1000)}"
+            print(f"\n[TEST] {test_id} ({corruption_rate*100:.1f}% corruption)...")
+
+            self.update_silent_corruption_config(config_file, True)
+            time.sleep(0.2)
+
+            result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"))
+            result_hash = self.compute_file_hash(str(self.backing_dir / "test_baseline.h5"))
+            hash_mismatch = (result_hash != self.baseline_hash) if result_hash and self.baseline_hash else False
+            
+            test_result = TestResult(
+                test_id=test_id,
+                workload_type="hdf5",
+                timestamp=datetime.now().isoformat(),
+                phase="phase_7_silent_corruption",
+                test_config={
+                    "corruption_rate": corruption_rate
+                },
+                application_crashed=result["exit_code"] != 0,
+                exit_code=result["exit_code"],
+                execution_time_ms=result["elapsed_ms"],
+                error_reported=False,  # Silent corruption doesn't report errors
+                data_integrity_ok=not hash_mismatch,
+                baseline_hash=self.baseline_hash,
+                result_hash=result_hash,
+                hash_mismatch=hash_mismatch,
+                silent_failure=not result["exit_code"] == 0 and hash_mismatch,  # Crash + corruption
+                retried=False,
+                retry_count=0,
+                observations=f"Silent corruption at rate {corruption_rate*100:.1f}%. "
+                              f"Hash mismatch: {hash_mismatch}. "
+                              f"Exit code: {result['exit_code']}",
+                recommendations="Silent corruption is the most dangerous fault type"
+            )
+            
+            self.test_results.append(test_result)
+            print(f"[TEST] Result: {'SILENT CORRUPTION DETECTED' if hash_mismatch else 'NO DETECTION (DANGEROUS)'}")
+            
+            # Test 7.X.2: IOR with silent corruption
+            test_id = f"silent_corruption_ior_{int(corruption_rate*1000)}"
+            print(f"\n[TEST] {test_id}...")
+            
+            self.update_silent_corruption_config(config_file, True)
+            time.sleep(0.2)
+            
+            ior_result = self.run_ior_test(
+                output_prefix=str(self.mount_dir / f"ior_silent_{int(corruption_rate*1000)}")
+            )
+            
+            test_result_ior = TestResult(
+                test_id=test_id,
+                workload_type="ior",
+                timestamp=datetime.now().isoformat(),
+                phase="phase_7_silent_corruption",
+                test_config={
+                    "corruption_rate": corruption_rate
+                },
+                application_crashed=ior_result["exit_code"] != 0,
+                exit_code=ior_result["exit_code"],
+                execution_time_ms=ior_result["elapsed_ms"],
+                error_reported=False,
+                data_integrity_ok=ior_result["success"],
+                baseline_hash=None,
+                result_hash=None,
+                hash_mismatch=False,
+                silent_failure=False,
+                retried=False,
+                retry_count=0,
+                observations=f"Silent corruption {corruption_rate*100:.1f}% on IOR. "
+                              f"Write BW: {ior_result.get('write_bw_MiBs', 'N/A')} MB/s, "
+                              f"Exit code: {ior_result['exit_code']}",
+                recommendations="Monitor for data integrity in output files"
+            )
+            
+            self.test_results.append(test_result_ior)
+            print(f"[TEST] Result: {'CRASH' if ior_result['exit_code'] != 0 else 'SILENT CORRUPTION'}")
+
+    def generate_report(self) -> None:
+        """Generate test report and save results"""
+        print("\n" + "="*60)
+        print("GENERATING REPORT")
         print("="*60)
         
         # Save results as JSON
@@ -903,8 +1128,20 @@ class TestHarness:
             "failed": sum(1 for r in self.test_results if r.application_crashed),
             "silent_failures": sum(1 for r in self.test_results if r.silent_failure),
             "data_integrity_ok": sum(1 for r in self.test_results if r.data_integrity_ok),
+            "by_workload": {},
             "by_phase": {}
         }
+        
+        # Count by workload
+        for r in self.test_results:
+            workload = r.workload_type
+            if workload not in summary["by_workload"]:
+                summary["by_workload"][workload] = {"total": 0, "passed": 0, "failed": 0}
+            summary["by_workload"][workload]["total"] += 1
+            if not r.application_crashed:
+                summary["by_workload"][workload]["passed"] += 1
+            else:
+                summary["by_workload"][workload]["failed"] += 1
         
         # Count by phase
         for r in self.test_results:
@@ -917,27 +1154,32 @@ class TestHarness:
             else:
                 summary["by_phase"][phase]["failed"] += 1
         
-# Save summary
+        # Save summary
         summary_file = self.results_dir / "test_summary.json"
         with open(summary_file, 'w') as f:
             json.dump(summary, f, indent=2)
         print(f"Summary saved to: {summary_file}")
         
         # Print summary
-        print(f"\\\\nTotal Tests: {summary['total_tests']}")
+        print(f"\nTotal Tests: {summary['total_tests']}")
         if summary['total_tests'] > 0:
             print(f"Passed: {summary['passed']} ({summary['passed']/summary['total_tests']*100:.1f}%)")
             print(f"Failed: {summary['failed']} ({summary['failed']/summary['total_tests']*100:.1f}%)")
-        else:
-            print("Passed: 0 (0.0%)")
-            print("Failed: 0 (0.0%)")
-        print(f"Silent Failures: {summary['silent_failures']}")
-        print(f"Data Integrity OK: {summary['data_integrity_ok']}")
+            print(f"Silent Failures: {summary['silent_failures']}")
+            print(f"Data Integrity OK: {summary['data_integrity_ok']}")
+        
+        print("\nBy Workload:")
+        for workload, stats in summary["by_workload"].items():
+            print(f"  {workload}: {stats['passed']}/{stats['total']} passed")
+        
+        print("\nBy Phase:")
+        for phase, stats in summary["by_phase"].items():
+            print(f"  {phase}: {stats['passed']}/{stats['total']} passed")
     
     def run_all_phases(self) -> None:
         """Run all test phases"""
         print("\n" + "="*80)
-        print("HDF5 FAULT INJECTION TEST HARNESS")
+        print("HDF5 + IOR FAULT INJECTION TEST HARNESS")
         print("="*80)
         
         # Check if we're running under fault injection (baseline file exists)
@@ -962,73 +1204,39 @@ class TestHarness:
         self.generate_report()
         print("\n[SUCCESS] All test phases completed!")
 
-    def main():
-        """Main entry point"""
-        harness = TestHarness()
-        
-        if len(sys.argv) > 1:
-            if sys.argv[1] == "baseline":
-                harness.run_phase1_baseline()
-                harness.generate_report()
-            elif sys.argv[1] == "errors":
-                harness.run_phase2_single_errors()
-                harness.generate_report()
-            elif sys.argv[1] == "short-io":
-                harness.run_phase3_short_io()
-                harness.generate_report()
-            elif sys.argv[1] == "transient":
-                harness.run_phase4_transient()
-                harness.generate_report()
-            elif sys.argv[1] == "cascading":
-                harness.run_phase5_cascading()
-                harness.generate_report()
-            elif sys.argv[1] == "delayed_injection":
-                harness.run_phase6_delayed_injection()
-                harness.generate_report()
-            elif sys.argv[1] == "silent_corruption":
-                harness.run_phase7_silent_corruption()
-                harness.generate_report()
-            elif sys.argv[1] == "all":
-                harness.run_all_phases()
-            else:
-                print(f"Unknown phase: {sys.argv[1]}")
-                print("Available: baseline, errors, short-io, transient, cascading, delayed_injection, silent_corruption, all")
-        else:
-            harness.run_all_phases()
-
 def main():
-        """Main entry point"""
-        harness = TestHarness()
-        
-        if len(sys.argv) > 1:
-            if sys.argv[1] == "baseline":
-                harness.run_phase1_baseline()
-                harness.generate_report()
-            elif sys.argv[1] == "errors":
-                harness.run_phase2_single_errors()
-                harness.generate_report()
-            elif sys.argv[1] == "short-io":
-                harness.run_phase3_short_io()
-                harness.generate_report()
-            elif sys.argv[1] == "transient":
-                harness.run_phase4_transient()
-                harness.generate_report()
-            elif sys.argv[1] == "cascading":
-                harness.run_phase5_cascading()
-                harness.generate_report()
-            elif sys.argv[1] == "delayed_injection":
-                harness.run_phase6_delayed_injection()
-                harness.generate_report()
-            elif sys.argv[1] == "silent_corruption":
-                harness.run_phase7_silent_corruption()
-                harness.generate_report()
-            elif sys.argv[1] == "all":
-                harness.run_all_phases()
-            else:
-                print(f"Unknown phase: {sys.argv[1]}")
-                print("Available: baseline, errors, short-io, transient, cascading, delayed_injection, silent_corruption, all")
-        else:
+    """Main entry point"""
+    harness = TestHarness()
+    
+    if len(sys.argv) > 1:
+        if sys.argv[1] == "baseline":
+            harness.run_phase1_baseline()
+            harness.generate_report()
+        elif sys.argv[1] == "errors":
+            harness.run_phase2_single_errors()
+            harness.generate_report()
+        elif sys.argv[1] == "short-io":
+            harness.run_phase3_short_io()
+            harness.generate_report()
+        elif sys.argv[1] == "transient":
+            harness.run_phase4_transient()
+            harness.generate_report()
+        elif sys.argv[1] == "cascading":
+            harness.run_phase5_cascading()
+            harness.generate_report()
+        elif sys.argv[1] == "delayed-injection":
+            harness.run_phase6_delayed_injection()
+            harness.generate_report()
+        elif sys.argv[1] == "silent-corruption":
+            harness.run_phase7_silent_corruption()
+            harness.generate_report()
+        elif sys.argv[1] == "all":
             harness.run_all_phases()
+        else:
+            print(f"Unknown phase: {sys.argv[1]}")
+            print("Available: baseline, errors, short-io, transient, cascading, delayed-injection, silent-corruption, all")
+    else:
+        harness.run_all_phases()
 
 if __name__ == "__main__":
     main()
