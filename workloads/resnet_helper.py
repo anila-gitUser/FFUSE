@@ -137,7 +137,7 @@ def parse_training_output(output: str) -> dict:
         'total_time': None
     }
     
-    for line in output.split('\\n'):
+    for line in output.split('\n'):
         if 'Total batches:' in line:
             match = re.search(r'Total batches: (\d+)', line)
             if match:
