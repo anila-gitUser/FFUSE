@@ -8,8 +8,8 @@
   ],
   "fault_injection": {
     "delay_ms": 0,
-    "fail_rate": 0,
-    "transient_write_error_rate": 1.0,
+    "fail_rate": 90,
+    "transient_write_error_rate": 0.9,
     "permanent_write": false,
     "drop_writes": false,
     "silent_corruption": false,

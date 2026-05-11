@@ -13,6 +13,6 @@
     "permanent_write": false,
     "drop_writes": false,
     "silent_corruption": false,
-    "error_code": 0
+    "error_code": 28
   }
 }

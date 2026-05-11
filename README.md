@@ -600,3 +600,11 @@ For detailed instructions, see:
 ## Project Status
 
 Active development for PhD research.
+
+## Future Enhancements
+### Potential Additions
+1. **GPU-AI Workloads**: CUDA-aware fault injection reports
+2. **Distributed Training**: Multi-GPU/stage fault scenarios
+3. **Model Comparison**: ResNet-101, EfficientNet, etc.
+4. **Training Metrics**: Loss curves, training time under faults
+5. **Checkpoint Analysis**: Model state verification details
