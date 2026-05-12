@@ -886,16 +886,105 @@ class TestHarness:
                 "final_energy": None,
                 "checkpoint_count": 0
             }
+
+    def run_resnet_training(self, num_batches: int = 50, batch_size: int = 128, 
+                           checkpoint_interval: int = 10, timeout: int = 300) -> dict:
+        """
+        Run PyTorch ResNet-50 training and capture results.
+        
+        Args:
+            num_batches: Number of training batches
+            batch_size: Batch size for training
+            checkpoint_interval: Save checkpoint every N batches
+            timeout: Maximum runtime in seconds
+            
+        Returns:
+            dict with success, exit_code, elapsed_ms, checkpoints_saved, final_loss
+        """
+        try:
+            # Prepare directories
+            resnet_dirs = prepare_resnet_directories(self.mount_dir)
+            
+            # Copy training script
+            script_source = Path(__file__).parent.parent / "workloads" / "resnet_train.py"
+            script_dest = self.backing_dir / "resnet_train.py"
+            
+            import shutil
+            shutil.copy(script_source, script_dest)
+            script_dest.chmod(0o755)
+            
+            # Build command
+            command = build_training_command(
+                script_path=script_dest,
+                data_dir=resnet_dirs['data_dir'],
+                checkpoint_dir=resnet_dirs['checkpoint_dir'],
+                batch_size=batch_size,
+                num_batches=num_batches,
+                checkpoint_interval=checkpoint_interval,
+                learning_rate=0.01
+            )
+            
+            print(f"[run_resnet_training] Command: {command}")
+            start_time = time.time()
+            result = subprocess.run(
+                command.split(),
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                cwd=str(self.mount_dir)
+            )
+            elapsed_ms = (time.time() - start_time) * 1000
+            
+            # Parse output
+            output_metrics = parse_training_output(result.stdout)
+            
+            return {
+                "success": result.returncode == 0 and output_metrics.get('checkpoints_saved', 0) > 0,
+                "exit_code": result.returncode,
+                "stdout": result.stdout,
+                "stderr": result.stderr,
+                "elapsed_ms": elapsed_ms,
+                "checkpoints_saved": output_metrics.get('checkpoints_saved', 0),
+                "final_loss": output_metrics.get('final_loss', None)
+            }
+            
+        except subprocess.TimeoutExpired:
+            print(f"[run_resnet_training] TIMEOUT after {timeout}s")
+            return {
+                "success": False,
+                "exit_code": -1,
+                "stdout": "",
+                "stderr": f"ResNet training timeout after {timeout}s",
+                "elapsed_ms": timeout * 1000,
+                "checkpoints_saved": 0,
+                "final_loss": None
+            }
+        except Exception as e:
+            print(f"[run_resnet_training] Exception: {e}")
+            return {
+                "success": False,
+                "exit_code": -1,
+                "stdout": "",
+                "stderr": str(e),
+                "elapsed_ms": 0,
+                "checkpoints_saved": 0,
+                "final_loss": None
+            }
     
     # ========================
-    # PHASE 2: SINGLE ERRORS
+    # PHASE 2: SINGLE ERRORS (HDF5 + LAMMPS + ResNet-50)
     # ========================
     
     def run_phase2_single_errors(self) -> None:
-        """Phase 2: Single error code injection (HDF5 + IOR)"""
-        print("\n" + "="*60)
+        """
+        Phase 2: Single error code injection
+        Tests HDF5, LAMMPS (HPC), and ResNet-50 (AI) under POSIX error injection
+        """
+        print("\n" + "="*80)
         print("PHASE 2: SINGLE ERROR CODE INJECTION")
-        print("="*60)
+        print("="*80)
+        print("\nTesting error codes: EIO, EAGAIN, EINTR, ENOMEM, ENOSPC")
+        print("Workloads: HDF5 + LAMMPS (HPC) + ResNet-50 (AI)")
 
         error_codes = [
             ("EIO", 5, "fatal"),
@@ -908,94 +997,167 @@ class TestHarness:
         config_file = self.config_dir / "config" / "args_errors.json"
 
         for error_name, error_code, error_category in error_codes:
-            # Test 2.X.1: HDF5 read with error injection
-            for operation in ["read", "write"]:
-                test_id = f"error_hdf5_{error_name}_{operation}"
-                print(f"\n[TEST] {test_id}...")
-
-                # Update config with specific error code
-                self.update_error_code_config(config_file, error_code)
-                time.sleep(0.2)
-
-                # Run test
-                result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"))
-                
-                test_result = TestResult(
-                    test_id=test_id,
-                    workload_type="hdf5",
-                    timestamp=datetime.now().isoformat(),
-                    phase="phase_2_single_errors",
-                    test_config={
-                        "error": error_name,
-                        "error_code": error_code,
-                        "error_category": error_category,
-                        "operation": operation
-                    },
-                    application_crashed=result["exit_code"] != 0,
-                    exit_code=result["exit_code"],
-                    execution_time_ms=result["elapsed_ms"],
-                    error_reported=result["exit_code"] != 0,
-                    data_integrity_ok=result["success"],
-                    baseline_hash=self.baseline_hash,
-                    result_hash=None,
-                    hash_mismatch=False,
-                    silent_failure=result["exit_code"] == 0 and not result["success"],
-                    retried=False,
-                    retry_count=0,
-                    observations=f"Error {error_name} ({error_code}) injection on {operation}. "
-                                  f"Exit code: {result['exit_code']}",
-                    recommendations="Check if application handles error appropriately"
-                )
-                
-                self.test_results.append(test_result)
-                print(f"[TEST] Result: {'CRASH' if result['exit_code'] != 0 else 'SILENT FAIL' if not result['success'] else 'PASS'}")
+            print(f"\n[Phase 2] Testing {error_name} (code {error_code}, {error_category})...")
             
-            # Test 2.X.2: IOR with error injection
-            test_id = f"error_ior_{error_name}"
-            print(f"\n[TEST] {test_id}...")
-            
-            # Update config
+            # ========================
+            # TEST 2.X.1: HDF5 with error injection
+            # ========================
+            test_id = f"error_hdf5_{error_name}"
+            print(f"  [TEST 2.X.1] {test_id}...")
+
+            # Update config with specific error code
             self.update_error_code_config(config_file, error_code)
             time.sleep(0.2)
+
+            # Run test
+            result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"))
             
-            # Run IOR test
-            ior_result = self.run_ior_test(
-                output_prefix=str(self.mount_dir / f"ior_error_{error_name}")
-            )
-            
-            test_result_ior = TestResult(
+            test_result = TestResult(
                 test_id=test_id,
-                workload_type="ior",
+                workload_type="hdf5",
                 timestamp=datetime.now().isoformat(),
                 phase="phase_2_single_errors",
                 test_config={
                     "error": error_name,
                     "error_code": error_code,
                     "error_category": error_category,
-                    "operation": "write+read"
+                    "operation": "read"
                 },
-                application_crashed=ior_result["exit_code"] != 0,
-                exit_code=ior_result["exit_code"],
-                execution_time_ms=ior_result["elapsed_ms"],
-                error_reported=ior_result["exit_code"] != 0,
-                data_integrity_ok=ior_result["success"],
+                application_crashed=result["exit_code"] != 0,
+                exit_code=result["exit_code"],
+                execution_time_ms=result["elapsed_ms"],
+                error_reported=result["exit_code"] != 0,
+                data_integrity_ok=result["success"],
+                baseline_hash=self.baseline_hash,
+                result_hash=None,
+                hash_mismatch=False,
+                silent_failure=result["exit_code"] == 0 and not result["success"],
+                retried=False,
+                retry_count=0,
+                observations=f"HDF5 read with {error_name} ({error_code}) injection. "
+                              f"Exit code: {result['exit_code']}, Elapsed: {result['elapsed_ms']:.1f}ms",
+                recommendations="Check application error handling"
+            )
+            
+            self.test_results.append(test_result)
+            print(f"    Result: {'✓ PASS' if result['success'] else '✗ FAIL' if result['exit_code'] != 0 else '⚠ SILENT FAIL'}")
+            
+            # ========================
+            # TEST 2.X.2: LAMMPS with error injection (HPC WORKLOAD)
+            # ========================
+            test_id = f"error_lammps_{error_name}"
+            print(f"  [TEST 2.X.2] {test_id}...")
+            
+            lammps_input_file = self.mount_dir / f"in.lj.error_{error_name}"
+            if not self._create_lammps_input(lammps_input_file):
+                print(f"    WARNING: Could not create LAMMPS input file, skipping")
+            else:
+                lammps_result = self.run_lammps_test(
+                    input_file=str(lammps_input_file),
+                    timeout=60
+                )
+                
+                test_result_lammps = TestResult(
+                    test_id=test_id,
+                    workload_type="lammps",
+                    timestamp=datetime.now().isoformat(),
+                    phase="phase_2_single_errors",
+                    test_config={
+                        "error": error_name,
+                        "error_code": error_code,
+                        "error_category": error_category,
+                        "application": "LAMMPS (HPC)",
+                        "timesteps": 1000,
+                        "checkpoint_format": "HDF5"
+                    },
+                    application_crashed=lammps_result["exit_code"] != 0,
+                    exit_code=lammps_result["exit_code"],
+                    execution_time_ms=lammps_result["elapsed_ms"],
+                    error_reported=lammps_result["exit_code"] != 0,
+                    data_integrity_ok=lammps_result["success"],
+                    baseline_hash=None,
+                    result_hash=None,
+                    hash_mismatch=False,
+                    silent_failure=lammps_result["exit_code"] == 0 and not lammps_result["success"],
+                    retried=False,
+                    retry_count=0,
+                    observations=f"LAMMPS with {error_name} ({error_code}) injection. "
+                                  f"Exit code: {lammps_result['exit_code']}, "
+                                  f"Elapsed: {lammps_result['elapsed_ms']:.1f}ms, "
+                                  f"Checkpoints: {lammps_result.get('checkpoint_count', 'N/A')}",
+                    recommendations="Monitor HPC checkpoint resilience"
+                )
+                
+                self.test_results.append(test_result_lammps)
+                print(f"    Result: {'✓ PASS' if lammps_result['success'] else '✗ FAIL' if lammps_result['exit_code'] != 0 else '⚠ SILENT FAIL'}")
+            
+            # ========================
+            # TEST 2.X.3: ResNet-50 with error injection (AI WORKLOAD)
+            # ========================
+            test_id = f"error_resnet50_{error_name}"
+            print(f"  [TEST 2.X.3] {test_id}...")
+            
+            resnet_result = self.run_resnet_training(
+                num_batches=50,
+                batch_size=128,
+                checkpoint_interval=10,
+                timeout=300
+            )
+            
+            test_result_resnet = TestResult(
+                test_id=test_id,
+                workload_type="resnet50",
+                timestamp=datetime.now().isoformat(),
+                phase="phase_2_single_errors",
+                test_config={
+                    "error": error_name,
+                    "error_code": error_code,
+                    "error_category": error_category,
+                    "application": "PyTorch ResNet-50 (AI)",
+                    "batches": 50,
+                    "checkpoint_format": ".pt"
+                },
+                application_crashed=resnet_result["exit_code"] != 0,
+                exit_code=resnet_result["exit_code"],
+                execution_time_ms=resnet_result["elapsed_ms"],
+                error_reported=resnet_result["exit_code"] != 0,
+                data_integrity_ok=resnet_result["success"],
                 baseline_hash=None,
                 result_hash=None,
                 hash_mismatch=False,
-                silent_failure=ior_result["exit_code"] == 0 and not ior_result["success"],
+                silent_failure=resnet_result["exit_code"] == 0 and not resnet_result["success"],
                 retried=False,
                 retry_count=0,
-                observations=f"Error {error_name} ({error_code}) on IOR. "
-                              f"Write BW: {ior_result.get('write_bw_MiBs', 'N/A')} MB/s, "
-                              f"Read BW: {ior_result.get('read_bw_MiBs', 'N/A')} MB/s",
-                recommendations="Compare with baseline throughput"
+                observations=f"ResNet-50 with {error_name} ({error_code}) injection. "
+                              f"Exit code: {resnet_result['exit_code']}, "
+                              f"Elapsed: {resnet_result['elapsed_ms']:.1f}ms, "
+                              f"Checkpoints: {resnet_result.get('checkpoints_saved', 'N/A')}",
+                recommendations="Monitor AI checkpoint resilience"
             )
             
-            self.test_results.append(test_result_ior)
-            print(f"[TEST] Result: {'CRASH' if ior_result['exit_code'] != 0 else 'SILENT FAIL' if not ior_result['success'] else 'PASS'}")
+            self.test_results.append(test_result_resnet)
+            print(f"    Result: {'✓ PASS' if resnet_result['success'] else '✗ FAIL' if resnet_result['exit_code'] != 0 else '⚠ SILENT FAIL'}")
+            
+            # ========================
+            # TEST 2.X.4: IOR (COMMENTED OUT - Not needed for cross-domain comparison)
+            # ========================
+            # test_id = f"error_ior_{error_name}"
+            # print(f"[TEST 2.X.4] {test_id}...")
+            # 
+            # # Update config
+            # self.update_error_code_config(config_file, error_code)
+            # time.sleep(0.2)
+            # 
+            # # Run IOR test
+            # ior_result = self.run_ior_test(
+            #     output_prefix=str(self.mount_dir / f"ior_error_{error_name}")
+            # )
+            # 
+            # test_result_ior = TestResult(...)
+            # self.test_results.append(test_result_ior)
 
     # ========================
-    # PHASE 3: SHORT I/O
+    # PHASE 3: SHORT I/O (HDF5 + LAMMPS + ResNet-50)
     # ========================
     
     def run_phase3_short_io(self) -> None:
@@ -1052,48 +1214,110 @@ class TestHarness:
             self.test_results.append(test_result)
             print(f"[TEST] Result: {'CRASH' if result['exit_code'] != 0 else 'PASS'}")
             
-            # Test 3.X.2: IOR with short I/O
-            test_id = f"short_io_ior_{short_bytes}"
+            # Test 3.X.2: LAMMPS with short I/O (HPC WORKLOAD)
+            test_id = f"short_io_lammps_{short_bytes}"
             print(f"\n[TEST] {test_id}...")
             
-            self.update_short_io_config(config_file, short_bytes, short_bytes)
-            time.sleep(0.2)
+            lammps_input_file = self.mount_dir / f"in.lj.short_{short_bytes}"
+            if not self._create_lammps_input(lammps_input_file):
+                print(f"    WARNING: Could not create LAMMPS input file, skipping")
+            else:
+                lammps_result = self.run_lammps_test(
+                    input_file=str(lammps_input_file),
+                    timeout=60
+                )
+                
+                test_result_lammps = TestResult(
+                    test_id=test_id,
+                    workload_type="lammps",
+                    timestamp=datetime.now().isoformat(),
+                    phase="phase_3_short_io",
+                    test_config={
+                        "short_read_bytes": short_bytes,
+                        "short_write_bytes": short_bytes,
+                        "description": short_desc,
+                        "application": "LAMMPS (HPC)",
+                        "checkpoint_format": "HDF5"
+                    },
+                    application_crashed=lammps_result["exit_code"] != 0,
+                    exit_code=lammps_result["exit_code"],
+                    execution_time_ms=lammps_result["elapsed_ms"],
+                    error_reported=False,
+                    data_integrity_ok=lammps_result["success"],
+                    baseline_hash=None,
+                    result_hash=None,
+                    hash_mismatch=False,
+                    silent_failure=False,
+                    retried=False,
+                    retry_count=0,
+                    observations=f"Short I/O {short_bytes} bytes on LAMMPS. "
+                                  f"Exit code: {lammps_result['exit_code']}, "
+                                  f"Checkpoints: {lammps_result.get('checkpoint_count', 'N/A')}",
+                    recommendations="Monitor HPC checkpoint resilience"
+                )
+                
+                self.test_results.append(test_result_lammps)
+                print(f"[TEST] Result: {'CRASH' if lammps_result['exit_code'] != 0 else 'PASS'}")
             
-            ior_result = self.run_ior_test(
-                output_prefix=str(self.mount_dir / f"ior_short_{short_bytes}")
+            # Test 3.X.3: ResNet-50 with short I/O (AI WORKLOAD)
+            test_id = f"short_io_resnet50_{short_bytes}"
+            print(f"\n[TEST] {test_id}...")
+            
+            resnet_result = self.run_resnet_training(
+                num_batches=50,
+                batch_size=128,
+                checkpoint_interval=10,
+                timeout=300
             )
             
-            test_result_ior = TestResult(
+            test_result_resnet = TestResult(
                 test_id=test_id,
-                workload_type="ior",
+                workload_type="resnet50",
                 timestamp=datetime.now().isoformat(),
                 phase="phase_3_short_io",
                 test_config={
                     "short_read_bytes": short_bytes,
                     "short_write_bytes": short_bytes,
-                    "description": short_desc
+                    "description": short_desc,
+                    "application": "PyTorch ResNet-50 (AI)",
+                    "checkpoint_format": ".pt"
                 },
-                application_crashed=ior_result["exit_code"] != 0,
-                exit_code=ior_result["exit_code"],
-                execution_time_ms=ior_result["elapsed_ms"],
+                application_crashed=resnet_result["exit_code"] != 0,
+                exit_code=resnet_result["exit_code"],
+                execution_time_ms=resnet_result["elapsed_ms"],
                 error_reported=False,
-                data_integrity_ok=ior_result["success"],
+                data_integrity_ok=resnet_result["success"],
                 baseline_hash=None,
                 result_hash=None,
                 hash_mismatch=False,
                 silent_failure=False,
                 retried=False,
                 retry_count=0,
-                observations=f"Short I/O {short_bytes} bytes on IOR. "
-                              f"Write BW: {ior_result.get('write_bw_MiBs', 'N/A')} MB/s",
-                recommendations="IOR should detect short reads/writes"
+                observations=f"Short I/O {short_bytes} bytes on ResNet-50. "
+                              f"Exit code: {resnet_result['exit_code']}, "
+                              f"Checkpoints: {resnet_result.get('checkpoints_saved', 'N/A')}",
+                recommendations="Monitor AI checkpoint resilience"
             )
             
-            self.test_results.append(test_result_ior)
-            print(f"[TEST] Result: {'CRASH' if ior_result['exit_code'] != 0 else 'PASS'}")
+            self.test_results.append(test_result_resnet)
+            print(f"[TEST] Result: {'CRASH' if resnet_result['exit_code'] != 0 else 'PASS'}")
+            
+            # Test 3.X.4: IOR (COMMENTED OUT - Not needed for cross-domain comparison)
+            # test_id = f"short_io_ior_{short_bytes}"
+            # print(f"\n[TEST] {test_id}...")
+            # 
+            # self.update_short_io_config(config_file, short_bytes, short_bytes)
+            # time.sleep(0.2)
+            # 
+            # ior_result = self.run_ior_test(
+            #     output_prefix=str(self.mount_dir / f"ior_short_{short_bytes}")
+            # )
+            # 
+            # test_result_ior = TestResult(...)
+            # self.test_results.append(test_result_ior)
 
     # ========================
-    # PHASE 4: TRANSIENT ERRORS
+    # PHASE 4: TRANSIENT ERRORS (HDF5 + LAMMPS + ResNet-50)
     # ========================
     
     def run_phase4_transient(self) -> None:
@@ -1151,55 +1375,115 @@ class TestHarness:
             self.test_results.append(test_result)
             print(f"[TEST] Result: {'CRASH' if result['exit_code'] != 0 else 'PASS'}")
             
-            # Test 4.X.2: IOR with transient errors
-            test_id = f"transient_ior_{int(rate*100)}pct"
+            # Test 4.X.2: LAMMPS with transient errors (HPC WORKLOAD)
+            test_id = f"transient_lammps_{int(rate*100)}pct"
             print(f"\n[TEST] {test_id}...")
             
-            try:
-                with open(config_file, 'r') as f:
-                    config = json.load(f)
-                config["fault_injection"]["transient_write_error_rate"] = rate
-                with open(config_file, 'w') as f:
-                    json.dump(config, f, indent=2)
-                self.reload_fuse_config()
-            except Exception as e:
-                print(f"[ERROR] Failed to update transient config: {e}")
+            lammps_input_file = self.mount_dir / f"in.lj.transient_{int(rate*100)}"
+            if not self._create_lammps_input(lammps_input_file):
+                print(f"    WARNING: Could not create LAMMPS input file, skipping")
+            else:
+                lammps_result = self.run_lammps_test(
+                    input_file=str(lammps_input_file),
+                    timeout=60
+                )
+                
+                test_result_lammps = TestResult(
+                    test_id=test_id,
+                    workload_type="lammps",
+                    timestamp=datetime.now().isoformat(),
+                    phase="phase_4_transient",
+                    test_config={
+                        "transient_error_rate": rate,
+                        "application": "LAMMPS (HPC)",
+                        "checkpoint_format": "HDF5"
+                    },
+                    application_crashed=lammps_result["exit_code"] != 0,
+                    exit_code=lammps_result["exit_code"],
+                    execution_time_ms=lammps_result["elapsed_ms"],
+                    error_reported=lammps_result["exit_code"] != 0,
+                    data_integrity_ok=lammps_result["success"],
+                    baseline_hash=None,
+                    result_hash=None,
+                    hash_mismatch=False,
+                    silent_failure=False,
+                    retried=False,
+                    retry_count=0,
+                    observations=f"Transient {rate*100}% on LAMMPS. "
+                                  f"Exit code: {lammps_result['exit_code']}, "
+                                  f"Checkpoints: {lammps_result.get('checkpoint_count', 'N/A')}",
+                    recommendations="Monitor HPC checkpoint retry behavior"
+                )
+                
+                self.test_results.append(test_result_lammps)
+                print(f"[TEST] Result: {'CRASH' if lammps_result['exit_code'] != 0 else 'PASS'}")
             
-            time.sleep(0.2)
+            # Test 4.X.3: ResNet-50 with transient errors (AI WORKLOAD)
+            test_id = f"transient_resnet50_{int(rate*100)}pct"
+            print(f"\n[TEST] {test_id}...")
             
-            ior_result = self.run_ior_test(
-                output_prefix=str(self.mount_dir / f"ior_transient_{int(rate*100)}")
+            resnet_result = self.run_resnet_training(
+                num_batches=50,
+                batch_size=128,
+                checkpoint_interval=10,
+                timeout=300
             )
             
-            test_result_ior = TestResult(
+            test_result_resnet = TestResult(
                 test_id=test_id,
-                workload_type="ior",
+                workload_type="resnet50",
                 timestamp=datetime.now().isoformat(),
                 phase="phase_4_transient",
                 test_config={
-                    "transient_error_rate": rate
+                    "transient_error_rate": rate,
+                    "application": "PyTorch ResNet-50 (AI)",
+                    "checkpoint_format": ".pt"
                 },
-                application_crashed=ior_result["exit_code"] != 0,
-                exit_code=ior_result["exit_code"],
-                execution_time_ms=ior_result["elapsed_ms"],
-                error_reported=ior_result["exit_code"] != 0,
-                data_integrity_ok=ior_result["success"],
+                application_crashed=resnet_result["exit_code"] != 0,
+                exit_code=resnet_result["exit_code"],
+                execution_time_ms=resnet_result["elapsed_ms"],
+                error_reported=resnet_result["exit_code"] != 0,
+                data_integrity_ok=resnet_result["success"],
                 baseline_hash=None,
                 result_hash=None,
                 hash_mismatch=False,
                 silent_failure=False,
                 retried=False,
                 retry_count=0,
-                observations=f"Transient {rate*100}% on IOR. "
-                              f"Write BW: {ior_result.get('write_bw_MiBs', 'N/A')} MB/s",
-                recommendations="IOR should retry on transient failures"
+                observations=f"Transient {rate*100}% on ResNet-50. "
+                              f"Exit code: {resnet_result['exit_code']}, "
+                              f"Checkpoints: {resnet_result.get('checkpoints_saved', 'N/A')}",
+                recommendations="Monitor AI checkpoint retry behavior"
             )
             
-            self.test_results.append(test_result_ior)
-            print(f"[TEST] Result: {'CRASH' if ior_result['exit_code'] != 0 else 'PASS'}")
+            self.test_results.append(test_result_resnet)
+            print(f"[TEST] Result: {'CRASH' if resnet_result['exit_code'] != 0 else 'PASS'}")
+            
+            # Test 4.X.4: IOR (COMMENTED OUT - Not needed for cross-domain comparison)
+            # test_id = f"transient_ior_{int(rate*100)}pct"
+            # print(f"\n[TEST] {test_id}...")
+            # 
+            # try:
+            #     with open(config_file, 'r') as f:
+            #         config = json.load(f)
+            #     config["fault_injection"]["transient_write_error_rate"] = rate
+            #     with open(config_file, 'w') as f:
+            #         json.dump(config, f, indent=2)
+            #     self.reload_fuse_config()
+            # except Exception as e:
+            #     print(f"[ERROR] Failed to update transient config: {e}")
+            # 
+            # time.sleep(0.2)
+            # 
+            # ior_result = self.run_ior_test(
+            #     output_prefix=str(self.mount_dir / f"ior_transient_{int(rate*100)}")
+            # )
+            # 
+            # test_result_ior = TestResult(...)
+            # self.test_results.append(test_result_ior)
 
     # ========================
-    # PHASE 5: CASCADING FAULTS
+    # PHASE 5: CASCADING FAULTS (HDF5 + LAMMPS + ResNet-50)
     # ========================
     
     def run_phase5_cascading(self) -> None:
@@ -1262,45 +1546,106 @@ class TestHarness:
             self.test_results.append(test_result)
             print(f"[TEST] Result: {'CRASH' if result['exit_code'] != 0 else 'PASS'}")
             
-            # Test 5.X.2: IOR with cascading faults
-            test_id = f"cascading_ior_{config_name}"
+            # Test 5.X.2: LAMMPS with cascading faults (HPC WORKLOAD)
+            test_id = f"cascading_lammps_{config_name}"
             print(f"\n[TEST] {test_id}...")
             
-            self.update_cascading_config(config_file, **fault_params)
-            time.sleep(0.2)
+            lammps_input_file = self.mount_dir / f"in.lj.cascading_{config_name}"
+            if not self._create_lammps_input(lammps_input_file):
+                print(f"    WARNING: Could not create LAMMPS input file, skipping")
+            else:
+                lammps_result = self.run_lammps_test(
+                    input_file=str(lammps_input_file),
+                    timeout=60
+                )
+                
+                test_result_lammps = TestResult(
+                    test_id=test_id,
+                    workload_type="lammps",
+                    timestamp=datetime.now().isoformat(),
+                    phase="phase_5_cascading",
+                    test_config={
+                        **fault_params,
+                        "application": "LAMMPS (HPC)",
+                        "checkpoint_format": "HDF5"
+                    },
+                    application_crashed=lammps_result["exit_code"] != 0,
+                    exit_code=lammps_result["exit_code"],
+                    execution_time_ms=lammps_result["elapsed_ms"],
+                    error_reported=lammps_result["exit_code"] != 0,
+                    data_integrity_ok=lammps_result["success"],
+                    baseline_hash=None,
+                    result_hash=None,
+                    hash_mismatch=False,
+                    silent_failure=False,
+                    retried=False,
+                    retry_count=0,
+                    observations=f"Cascading {config_name} on LAMMPS. "
+                                  f"Exit code: {lammps_result['exit_code']}, "
+                                  f"Checkpoints: {lammps_result.get('checkpoint_count', 'N/A')}",
+                    recommendations="Monitor HPC cascading fault tolerance"
+                )
+                
+                self.test_results.append(test_result_lammps)
+                print(f"[TEST] Result: {'CRASH' if lammps_result['exit_code'] != 0 else 'PASS'}")
             
-            ior_result = self.run_ior_test(
-                output_prefix=str(self.mount_dir / f"ior_cascading_{config_name}")
+            # Test 5.X.3: ResNet-50 with cascading faults (AI WORKLOAD)
+            test_id = f"cascading_resnet50_{config_name}"
+            print(f"\n[TEST] {test_id}...")
+            
+            resnet_result = self.run_resnet_training(
+                num_batches=50,
+                batch_size=128,
+                checkpoint_interval=10,
+                timeout=300
             )
             
-            test_result_ior = TestResult(
+            test_result_resnet = TestResult(
                 test_id=test_id,
-                workload_type="ior",
+                workload_type="resnet50",
                 timestamp=datetime.now().isoformat(),
                 phase="phase_5_cascading",
-                test_config=fault_params,
-                application_crashed=ior_result["exit_code"] != 0,
-                exit_code=ior_result["exit_code"],
-                execution_time_ms=ior_result["elapsed_ms"],
-                error_reported=ior_result["exit_code"] != 0,
-                data_integrity_ok=ior_result["success"],
+                test_config={
+                    **fault_params,
+                    "application": "PyTorch ResNet-50 (AI)",
+                    "checkpoint_format": ".pt"
+                },
+                application_crashed=resnet_result["exit_code"] != 0,
+                exit_code=resnet_result["exit_code"],
+                execution_time_ms=resnet_result["elapsed_ms"],
+                error_reported=resnet_result["exit_code"] != 0,
+                data_integrity_ok=resnet_result["success"],
                 baseline_hash=None,
                 result_hash=None,
                 hash_mismatch=False,
                 silent_failure=False,
                 retried=False,
                 retry_count=0,
-                observations=f"Cascading {config_name} on IOR. "
-                              f"Write BW: {ior_result.get('write_bw_MiBs', 'N/A')} MB/s, "
-                              f"Elapsed: {ior_result.get('elapsed_ms', 'N/A')} ms",
-                recommendations="Monitor throughput degradation"
+                observations=f"Cascading {config_name} on ResNet-50. "
+                              f"Exit code: {resnet_result['exit_code']}, "
+                              f"Checkpoints: {resnet_result.get('checkpoints_saved', 'N/A')}",
+                recommendations="Monitor AI cascading fault tolerance"
             )
             
-            self.test_results.append(test_result_ior)
-            print(f"[TEST] Result: {'CRASH' if ior_result['exit_code'] != 0 else 'PASS'}")
+            self.test_results.append(test_result_resnet)
+            print(f"[TEST] Result: {'CRASH' if resnet_result['exit_code'] != 0 else 'PASS'}")
+            
+            # Test 5.X.4: IOR (COMMENTED OUT - Not needed for cross-domain comparison)
+            # test_id = f"cascading_ior_{config_name}"
+            # print(f"\n[TEST] {test_id}...")
+            # 
+            # self.update_cascading_config(config_file, **fault_params)
+            # time.sleep(0.2)
+            # 
+            # ior_result = self.run_ior_test(
+            #     output_prefix=str(self.mount_dir / f"ior_cascading_{config_name}")
+            # )
+            # 
+            # test_result_ior = TestResult(...)
+            # self.test_results.append(test_result_ior)
 
     # ========================
-    # PHASE 6: DELAYED INJECTION
+    # PHASE 6: DELAYED INJECTION (HDF5 + LAMMPS + ResNet-50)
     # ========================
     
     def run_phase6_delayed_injection(self) -> None:
@@ -1366,58 +1711,118 @@ class TestHarness:
             self.test_results.append(test_result)
             print(f"[TEST] Result: {'CRASH' if result['exit_code'] != 0 else 'PASS'}")
             
-            # Test 6.X.2: IOR with delayed injection
-            test_id = f"delayed_ior_{delay_ms}ms"
+            # Test 6.X.2: LAMMPS with delayed injection (HPC WORKLOAD)
+            test_id = f"delayed_lammps_{delay_ms}ms"
             print(f"\n[TEST] {test_id}...")
             
-            try:
-                with open(config_file, 'r') as f:
-                    config = json.load(f)
-                config["fault_injection"]["delay_ms"] = delay_ms
-                config["fault_injection"]["transient_write_error_rate"] = 0.1
-                with open(config_file, 'w') as f:
-                    json.dump(config, f, indent=2)
-                self.reload_fuse_config()
-            except Exception as e:
-                print(f"[ERROR] Failed to update delayed config: {e}")
+            lammps_input_file = self.mount_dir / f"in.lj.delayed_{delay_ms}"
+            if not self._create_lammps_input(lammps_input_file):
+                print(f"    WARNING: Could not create LAMMPS input file, skipping")
+            else:
+                lammps_result = self.run_lammps_test(
+                    input_file=str(lammps_input_file),
+                    timeout=60
+                )
+                
+                test_result_lammps = TestResult(
+                    test_id=test_id,
+                    workload_type="lammps",
+                    timestamp=datetime.now().isoformat(),
+                    phase="phase_6_delayed_injection",
+                    test_config={
+                        "delay_ms": delay_ms,
+                        "description": delay_desc,
+                        "application": "LAMMPS (HPC)",
+                        "checkpoint_format": "HDF5"
+                    },
+                    application_crashed=lammps_result["exit_code"] != 0,
+                    exit_code=lammps_result["exit_code"],
+                    execution_time_ms=lammps_result["elapsed_ms"],
+                    error_reported=lammps_result["exit_code"] != 0,
+                    data_integrity_ok=lammps_result["success"],
+                    baseline_hash=None,
+                    result_hash=None,
+                    hash_mismatch=False,
+                    silent_failure=False,
+                    retried=False,
+                    retry_count=0,
+                    observations=f"Delayed {delay_ms} ms on LAMMPS. "
+                                  f"Exit code: {lammps_result['exit_code']}, "
+                                  f"Checkpoints: {lammps_result.get('checkpoint_count', 'N/A')}",
+                    recommendations="Monitor HPC timeout behavior"
+                )
+                
+                self.test_results.append(test_result_lammps)
+                print(f"[TEST] Result: {'CRASH' if lammps_result['exit_code'] != 0 else 'PASS'}")
             
-            time.sleep(0.2)
+            # Test 6.X.3: ResNet-50 with delayed injection (AI WORKLOAD)
+            test_id = f"delayed_resnet50_{delay_ms}ms"
+            print(f"\n[TEST] {test_id}...")
             
-            ior_result = self.run_ior_test(
-                output_prefix=str(self.mount_dir / f"ior_delayed_{delay_ms}")
+            resnet_result = self.run_resnet_training(
+                num_batches=50,
+                batch_size=128,
+                checkpoint_interval=10,
+                timeout=300
             )
             
-            test_result_ior = TestResult(
+            test_result_resnet = TestResult(
                 test_id=test_id,
-                workload_type="ior",
+                workload_type="resnet50",
                 timestamp=datetime.now().isoformat(),
                 phase="phase_6_delayed_injection",
                 test_config={
                     "delay_ms": delay_ms,
-                    "description": delay_desc
+                    "description": delay_desc,
+                    "application": "PyTorch ResNet-50 (AI)",
+                    "checkpoint_format": ".pt"
                 },
-                application_crashed=ior_result["exit_code"] != 0,
-                exit_code=ior_result["exit_code"],
-                execution_time_ms=ior_result["elapsed_ms"],
-                error_reported=ior_result["exit_code"] != 0,
-                data_integrity_ok=ior_result["success"],
+                application_crashed=resnet_result["exit_code"] != 0,
+                exit_code=resnet_result["exit_code"],
+                execution_time_ms=resnet_result["elapsed_ms"],
+                error_reported=resnet_result["exit_code"] != 0,
+                data_integrity_ok=resnet_result["success"],
                 baseline_hash=None,
                 result_hash=None,
                 hash_mismatch=False,
                 silent_failure=False,
                 retried=False,
                 retry_count=0,
-                observations=f"Delayed {delay_ms} ms on IOR. "
-                              f"Write BW: {ior_result.get('write_bw_MiBs', 'N/A')} MB/s, "
-                              f"Elapsed: {ior_result.get('elapsed_ms', 'N/A')} ms",
-                recommendations="Verify timeout settings"
+                observations=f"Delayed {delay_ms} ms on ResNet-50. "
+                              f"Exit code: {resnet_result['exit_code']}, "
+                              f"Checkpoints: {resnet_result.get('checkpoints_saved', 'N/A')}",
+                recommendations="Monitor AI timeout behavior"
             )
             
-            self.test_results.append(test_result_ior)
-            print(f"[TEST] Result: {'CRASH' if ior_result['exit_code'] != 0 else 'PASS'}")
+            self.test_results.append(test_result_resnet)
+            print(f"[TEST] Result: {'CRASH' if resnet_result['exit_code'] != 0 else 'PASS'}")
+            
+            # Test 6.X.4: IOR (COMMENTED OUT - Not needed for cross-domain comparison)
+            # test_id = f"delayed_ior_{delay_ms}ms"
+            # print(f"\n[TEST] {test_id}...")
+            # 
+            # try:
+            #     with open(config_file, 'r') as f:
+            #         config = json.load(f)
+            #     config["fault_injection"]["delay_ms"] = delay_ms
+            #     config["fault_injection"]["transient_write_error_rate"] = 0.1
+            #     with open(config_file, 'w') as f:
+            #         json.dump(config, f, indent=2)
+            #     self.reload_fuse_config()
+            # except Exception as e:
+            #     print(f"[ERROR] Failed to update delayed config: {e}")
+            # 
+            # time.sleep(0.2)
+            # 
+            # ior_result = self.run_ior_test(
+            #     output_prefix=str(self.mount_dir / f"ior_delayed_{delay_ms}")
+            # )
+            # 
+            # test_result_ior = TestResult(...)
+            # self.test_results.append(test_result_ior)
 
     # ========================
-    # PHASE 7: SILENT CORRUPTION
+    # PHASE 7: SILENT CORRUPTION (HDF5 + LAMMPS + ResNet-50)
     # ========================
     
     def run_phase7_silent_corruption(self) -> None:
@@ -1469,44 +1874,103 @@ class TestHarness:
             self.test_results.append(test_result)
             print(f"[TEST] Result: {'SILENT CORRUPTION DETECTED' if hash_mismatch else 'NO DETECTION (DANGEROUS)'}")
             
-            # Test 7.X.2: IOR with silent corruption
-            test_id = f"silent_corruption_ior_{int(corruption_rate*1000)}"
+            # Test 7.X.2: LAMMPS with silent corruption (HPC WORKLOAD)
+            test_id = f"silent_corruption_lammps_{int(corruption_rate*1000)}"
             print(f"\n[TEST] {test_id}...")
             
-            self.update_silent_corruption_config(config_file, True)
-            time.sleep(0.2)
+            lammps_input_file = self.mount_dir / f"in.lj.silent_{int(corruption_rate*1000)}"
+            if not self._create_lammps_input(lammps_input_file):
+                print(f"    WARNING: Could not create LAMMPS input file, skipping")
+            else:
+                lammps_result = self.run_lammps_test(
+                    input_file=str(lammps_input_file),
+                    timeout=60
+                )
+                
+                test_result_lammps = TestResult(
+                    test_id=test_id,
+                    workload_type="lammps",
+                    timestamp=datetime.now().isoformat(),
+                    phase="phase_7_silent_corruption",
+                    test_config={
+                        "corruption_rate": corruption_rate,
+                        "application": "LAMMPS (HPC)",
+                        "checkpoint_format": "HDF5"
+                    },
+                    application_crashed=lammps_result["exit_code"] != 0,
+                    exit_code=lammps_result["exit_code"],
+                    execution_time_ms=lammps_result["elapsed_ms"],
+                    error_reported=False,
+                    data_integrity_ok=lammps_result["success"],
+                    baseline_hash=None,
+                    result_hash=None,
+                    hash_mismatch=False,
+                    silent_failure=False,
+                    retried=False,
+                    retry_count=0,
+                    observations=f"Silent corruption {corruption_rate*100:.1f}% on LAMMPS. "
+                                  f"Exit code: {lammps_result['exit_code']}, "
+                                  f"Checkpoints: {lammps_result.get('checkpoint_count', 'N/A')}",
+                    recommendations="Monitor HPC silent corruption behavior"
+                )
+                
+                self.test_results.append(test_result_lammps)
+                print(f"[TEST] Result: {'CRASH' if lammps_result['exit_code'] != 0 else 'PASS'}")
             
-            ior_result = self.run_ior_test(
-                output_prefix=str(self.mount_dir / f"ior_silent_{int(corruption_rate*1000)}")
+            # Test 7.X.3: ResNet-50 with silent corruption (AI WORKLOAD)
+            test_id = f"silent_corruption_resnet50_{int(corruption_rate*1000)}"
+            print(f"\n[TEST] {test_id}...")
+            
+            resnet_result = self.run_resnet_training(
+                num_batches=50,
+                batch_size=128,
+                checkpoint_interval=10,
+                timeout=300
             )
             
-            test_result_ior = TestResult(
+            test_result_resnet = TestResult(
                 test_id=test_id,
-                workload_type="ior",
+                workload_type="resnet50",
                 timestamp=datetime.now().isoformat(),
                 phase="phase_7_silent_corruption",
                 test_config={
-                    "corruption_rate": corruption_rate
+                    "corruption_rate": corruption_rate,
+                    "application": "PyTorch ResNet-50 (AI)",
+                    "checkpoint_format": ".pt"
                 },
-                application_crashed=ior_result["exit_code"] != 0,
-                exit_code=ior_result["exit_code"],
-                execution_time_ms=ior_result["elapsed_ms"],
+                application_crashed=resnet_result["exit_code"] != 0,
+                exit_code=resnet_result["exit_code"],
+                execution_time_ms=resnet_result["elapsed_ms"],
                 error_reported=False,
-                data_integrity_ok=ior_result["success"],
+                data_integrity_ok=resnet_result["success"],
                 baseline_hash=None,
                 result_hash=None,
                 hash_mismatch=False,
                 silent_failure=False,
                 retried=False,
                 retry_count=0,
-                observations=f"Silent corruption {corruption_rate*100:.1f}% on IOR. "
-                              f"Write BW: {ior_result.get('write_bw_MiBs', 'N/A')} MB/s, "
-                              f"Exit code: {ior_result['exit_code']}",
-                recommendations="Monitor for data integrity in output files"
+                observations=f"Silent corruption {corruption_rate*100:.1f}% on ResNet-50. "
+                              f"Exit code: {resnet_result['exit_code']}, "
+                              f"Checkpoints: {resnet_result.get('checkpoints_saved', 'N/A')}",
+                recommendations="Monitor AI silent corruption behavior"
             )
             
-            self.test_results.append(test_result_ior)
-            print(f"[TEST] Result: {'CRASH' if ior_result['exit_code'] != 0 else 'SILENT CORRUPTION'}")
+            self.test_results.append(test_result_resnet)
+            print(f"[TEST] Result: {'CRASH' if resnet_result['exit_code'] != 0 else 'PASS'}")
+            
+            # Test 7.X.4: IOR (COMMENTED OUT - Not needed for cross-domain comparison)
+            # test_id = f"silent_corruption_ior_{int(corruption_rate*1000)}"
+            # print(f"\n[TEST] {test_id}...")
+            # 
+            # self.update_silent_corruption_config(config_file, True)
+            # time.sleep(0.2)
+            # 
+            # ior_result = self.run_ior_test(
+            #     output_prefix=str(self.mount_dir / f"ior_silent_{int(corruption_rate*1000)}")
+            # )
+            # 
+            # test_result_ior = TestResult(...)
+            # self.test_results.append(test_result_ior)
 
     def generate_report(self) -> None:
         """Generate test report and save results"""
