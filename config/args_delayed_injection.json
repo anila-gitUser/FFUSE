@@ -9,7 +9,7 @@
   "fault_injection": {
     "delay_ms": 50,
     "fail_rate": 10,
-    "transient_write_error_rate": 0.0,
+    "transient_write_error_rate": 0.1,
     "permanent_write": false,
     "drop_writes": 0,
     "silent_corruption": false

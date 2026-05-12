@@ -537,7 +537,7 @@ class HTMLReportGenerator:
                 "key_metrics": "Success rate should be 100% with 0% crash rate"
             },
             "errors": {
-                "description": "Fatal error code injection (EIO, ENOMEM, ENOSPC) - EINTR and EAGAIN removed to prevent infinite retry loops",
+                "description": "Fatal error code injection (EIO, ENOMEM, ENOSPC) and (EINTR and EAGAIN)",
                 "focus": "Error handling for fatal I/O scenarios without retry loops",
                 "test_types": "Read, Write (3 fatal error codes × 2 operations = 6 tests per workload) + Checkpoint Save/Load for ResNet-50",
                 "fault_models": "Permanent Write Failure, Permanent Read Failure",
