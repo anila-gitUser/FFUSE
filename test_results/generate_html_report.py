@@ -121,6 +121,15 @@ class HTMLReportGenerator:
             error_reported = sum(1 for r in workload_results if r.get("error_reported", False))
             data_ok = sum(1 for r in workload_results if r.get("data_integrity_ok", False))
             
+            # Calculate FIORE score per workload
+            # FIORE score = (failures without error information) / (total tests)
+            # Measures resilience: lower score = better resilience
+            failures_without_info = sum(
+                1 for r in workload_results 
+                if r.get("application_crashed", False) and not r.get("error_reported", False)
+            )
+            fiore_score = failures_without_info / total if total > 0 else 0
+            
             self.metrics_by_workload[workload_type] = {
                 "total_tests": total,
                 "crashes": crashes,
@@ -129,7 +138,8 @@ class HTMLReportGenerator:
                 "silent_failure_rate": f"{silent_failures/total*100:.1f}%" if total > 0 else "0%",
                 "error_detection_rate": f"{error_reported/total*100:.1f}%" if total > 0 else "0%",
                 "data_integrity_ok": data_ok,
-                "data_integrity_rate": f"{data_ok/total*100:.1f}%" if total > 0 else "0%"
+                "data_integrity_rate": f"{data_ok/total*100:.1f}%" if total > 0 else "0%",
+                "fiore_score": fiore_score
             }
     
     def _get_phase_stats_by_workload(self, phase_name):
@@ -264,6 +274,7 @@ class HTMLReportGenerator:
         html += self._generate_actual_robustness_metrics()
         html += self._generate_weaknesses_section()
         html += self._generate_actual_phase_results()
+        html += self._generate_silent_corruption_analysis()
         html += self._generate_phase_detail_sections()
         html += self._generate_expected_test_counts()
         html += self._generate_merged_results_structure()
@@ -285,8 +296,10 @@ class HTMLReportGenerator:
         workload_summary = ""
         for workload, stats in sorted(self.metrics_by_workload.items()):
             if workload != "ior":  # Filter out IOR from summary
+                fiore_score = stats.get("fiore_score", 0)
                 workload_summary += f"<br/><strong>{workload.upper()}:</strong> {stats['total_tests']} tests, "
-                workload_summary += f"Crash Rate: {stats['crash_rate']}, Silent Failure Rate: {stats['silent_failure_rate']}"
+                workload_summary += f"Crash Rate: {stats['crash_rate']}, Silent Failure Rate: {stats['silent_failure_rate']}, "
+                workload_summary += f"FIORE Score: {fiore_score:.2f}"
         
         # Handle data integrity rate that might be "N/A"
         integrity_rate = metrics.get('data_integrity_rate', 'N/A')
@@ -322,7 +335,7 @@ class HTMLReportGenerator:
     <div class="metric">
         <strong>Total Phases:</strong> {total_phases}<br/>
         <strong>Total Tests:</strong> {total_tests}<br/>
-        <strong>Workloads Tested:</strong> {', '.join(sorted(self.metrics_by_workload.keys())).upper()}{workload_summary}<br/>
+        <strong>Workloads Tested:</strong> {', '.join(sorted(list(k for k in self.metrics_by_workload.keys() if k != 'ior'))).upper()}{workload_summary}<br/>
         <strong>Crash Rate:</strong> <span class="{crash_color}">{crash_rate}</span><br/>
         <strong>Silent Failure Rate:</strong> <span class="{silent_color}">{silent_rate}</span><br/>
         <strong>Data Integrity:</strong> <span class="{integrity_color}">{integrity_display}</span><br/>
@@ -337,7 +350,6 @@ class HTMLReportGenerator:
         html = """
     <h2>Test Phases Overview</h2>
     <p>Each phase tests HDF5 (library-level I/O), LAMMPS (HPC application), and ResNet-50 (AI workload) under the same fault conditions.</p>
-    <p><em>Note: EINTR/EAGAIN error codes disabled to prevent infinite retry loops. Error phase uses only fatal errors (EIO, ENOMEM, ENOSPC). IOR tests disabled due to write error issues. ResNet-50 testing requires PyTorch installation.</em></p>
 """
         
         # Add per-phase workload summary
@@ -360,18 +372,22 @@ class HTMLReportGenerator:
         
         metrics = self.robustness_metrics
         
-        # Calculate FIORE score
-        failures_without_info = sum(
-            1 for r in self.all_results 
-            if r.get("application_crashed", False) and not r.get("error_reported", False)
-        )
-        fiore_score = failures_without_info / metrics["total_tests"] if metrics["total_tests"] > 0 else 0
+        # Calculate FIORE score per workload
+        # FIORE = Failures In OPeration without Errored returns
+        # Formula: (crashes where error was NOT reported) / (total tests)
+        # Lower score = better resilience (closer to 0 is optimal)
+        fiore_scores_html = ""
+        for workload, stats in sorted(self.metrics_by_workload.items()):
+            fiore_score = stats.get("fiore_score", 0)
+            fiore_scores_html += f"        <strong>{workload.upper()}:</strong> {fiore_score:.2f}<br/>\n"
         
         return f"""
     <h2>Actual Robustness Metrics</h2>
     <div class="metric">
-        <strong>FIORE Score:</strong> {fiore_score:.2f}<br/>
-        <strong>Crash Rate:</strong> {metrics['crash_rate']}<br/>
+        <strong>FIORE Score (per workload):</strong><br/>
+        <em>Formula: (crashes without error reporting) / (total tests)<br/>
+        Lower score = better resilience (0 is optimal)</em><br/>
+{fiore_scores_html}        <strong>Crash Rate:</strong> {metrics['crash_rate']}<br/>
         <strong>Silent Failure Rate:</strong> {metrics['silent_failure_rate']}<br/>
         <strong>Data Integrity Rate:</strong> {metrics['data_integrity_rate']}<br/>
         <strong>Error Detection Rate:</strong> {metrics['error_detection_rate']}
@@ -419,7 +435,7 @@ class HTMLReportGenerator:
 """
 
     def _generate_actual_phase_results(self):
-        """Generate actual results by phase - NOW SUPPORTS MULTIPLE WORKLOADS"""
+        """Generate actual results by phase - NOW SUPPORTS MULTIPLE WORKLOADS WITH FIORE SCORE"""
         # Group results by phase AND workload
         phase_workload_stats = {}
         
@@ -434,18 +450,24 @@ class HTMLReportGenerator:
                 phase_workload_stats[phase][workload] = {
                     "total": 0,
                     "crashes": 0,
+                    "crashes_without_error": 0,
                     "silent_failures": 0,
-                    "data_ok": 0
+                    "data_ok": 0,
+                    "hash_mismatches": 0  # Track hash mismatches for silent corruption detection
                 }
             
             stats = phase_workload_stats[phase][workload]
             stats["total"] += 1
             if result.get("application_crashed", False):
                 stats["crashes"] += 1
+                if not result.get("error_reported", False):
+                    stats["crashes_without_error"] += 1
             if result.get("silent_failure", False):
                 stats["silent_failures"] += 1
             if result.get("data_integrity_ok", False):
                 stats["data_ok"] += 1
+            if result.get("hash_mismatch", False):
+                stats["hash_mismatches"] += 1
         
         rows = ""
         for phase in sorted(phase_workload_stats.keys()):
@@ -461,6 +483,10 @@ class HTMLReportGenerator:
             aggregate_data_rate = total_data_ok / total_tests * 100 if total_tests > 0 else 0
             aggregate_silent_rate = total_silent / total_tests * 100 if total_tests > 0 else 0
             
+            # Calculate aggregate FIORE score for the phase
+            total_crashes_without_error = sum(w["crashes_without_error"] for w in workloads.values())
+            aggregate_fiore = total_crashes_without_error / total_tests if total_tests > 0 else 0
+            
             # Get all workload types (hdf5, lammps, etc.) - filter out ior
             workload_types = sorted([k for k in workloads.keys() if k != "ior"])
             workload_columns = ""
@@ -470,9 +496,19 @@ class HTMLReportGenerator:
                 w_stats = workloads[workload]
                 w_crash_rate = w_stats["crashes"] / w_stats["total"] * 100 if w_stats["total"] > 0 else 0
                 w_data_rate = w_stats["data_ok"] / w_stats["total"] * 100 if w_stats["total"] > 0 else 0
+                w_fiore = w_stats["crashes_without_error"] / w_stats["total"] if w_stats["total"] > 0 else 0
+                
+                # Calculate corruption detection rate for this phase
+                corruption_detected = w_stats.get("hash_mismatches", 0)
+                corruption_rate = corruption_detected / w_stats["total"] * 100 if w_stats["total"] > 0 else 0
                 
                 # Color-coded status
                 crash_color = "status-fail" if w_crash_rate > 5 else "status-warn" if w_crash_rate > 0 else "status-pass"
+                
+                # Add corruption detection warning if applicable
+                corruption_warning = ""
+                if corruption_detected > 0:
+                    corruption_warning = f'<span class="status-warn">⚠ {corruption_detected}/{w_stats["total"]} corrupted ({corruption_rate:.1f}%)</span><br/>'
                 
                 # Add workload label badge
                 workload_badge = f'<span class="workload-label workload-{workload}">{workload}</span>'
@@ -481,7 +517,8 @@ class HTMLReportGenerator:
             <td>{workload_badge}<br/>
             <span class="{crash_color}">{w_stats['crashes']}/{w_stats['total']} crashes ({w_crash_rate:.1f}%)</span><br/>
             {w_stats['data_ok']}/{w_stats['total']} OK ({w_data_rate:.1f}%)<br/>
-            {w_stats['silent_failures']} silent</td>"""
+            {w_stats['silent_failures']} silent<br/>
+            {corruption_warning}FIORE: {w_fiore:.3f}</td>"""
             
             rows += f"""
         <tr>
@@ -502,7 +539,7 @@ class HTMLReportGenerator:
         all_workloads = sorted(list(all_workloads))
         
         workload_headers = f"""
-            <th colspan="{len(all_workloads)}">Workload Breakdown (Crashes / Success Rate / Silent Failures)</th>"""
+            <th colspan="{len(all_workloads)}">Workload Breakdown (Crashes / Success Rate / Silent Failures / Corruption Detected / FIORE)</th>"""
         
         return f"""
     <h2>Actual Results by Test Phase (Multi-Workload)</h2>
@@ -528,6 +565,127 @@ class HTMLReportGenerator:
     </table>
 """
 
+    def _generate_silent_corruption_analysis(self):
+        """Generate dedicated analysis section for silent corruption detection"""
+        # Filter silent corruption phase results
+        silent_results = [r for r in self.all_results if r.get("phase") == "silent_corruption"]
+        
+        if not silent_results:
+            return ""
+        
+        # Calculate detection metrics by workload
+        workload_detection = {}
+        for result in silent_results:
+            workload = result.get("workload_type", "unknown")
+            if workload not in workload_detection:
+                workload_detection[workload] = {
+                    "total": 0,
+                    "hash_mismatches": 0,
+                    "crashes": 0,
+                    "silent_failures": 0
+                }
+            
+            stats = workload_detection[workload]
+            stats["total"] += 1
+            if result.get("hash_mismatch", False):
+                stats["hash_mismatches"] += 1
+            if result.get("application_crashed", False):
+                stats["crashes"] += 1
+            if result.get("silent_failure", False):
+                stats["silent_failures"] += 1
+        
+        # Generate analysis HTML
+        html = """
+    <h2>Silent Corruption Detection Analysis</h2>
+    <div class="metric">
+        <p><strong>Analysis:</strong> Silent corruption injects bit-level data corruption without returning any error codes to applications.
+        This is the most dangerous fault type because applications continue running with corrupted data.</p>
+        <p><strong>Detection Method:</strong> Hash comparison between baseline and corrupted checkpoint files.</p>
+    </div>
+    
+    <table>
+        <tr>
+            <th>Workload</th>
+            <th>Total Tests</th>
+            <th>Corruption Detected</th>
+            <th>Detection Rate</th>
+            <th>Applications Completed</th>
+            <th>Silent Failures</th>
+            <th>Assessment</th>
+        </tr>
+"""
+        
+        # Filter out ior from display
+        for workload, stats in sorted(workload_detection.items()):
+            if workload == "ior":
+                continue
+            
+            detection_rate = stats["hash_mismatches"] / stats["total"] * 100 if stats["total"] > 0 else 0
+            completion_rate = (stats["total"] - stats["crashes"]) / stats["total"] * 100 if stats["total"] > 0 else 0
+            
+            # Assessment based on detection rate
+            if detection_rate == 0:
+                if stats["hash_mismatches"] > 0:
+                    assessment = '<span class="error">CRITICAL: Corruption undetectable - No baseline hash verification</span>'
+                else:
+                    assessment = '<span class="status-warn">Cannot assess - Corruption may not have been injected</span>'
+            elif detection_rate < 25:
+                assessment = '<span class="error">POOR DETECTION - System vulnerable to silent corruption</span>'
+            elif detection_rate < 75:
+                assessment = '<span class="status-warn">MODERATE DETECTION - Some corruption detected</span>'
+            else:
+                assessment = '<span class="status-pass">GOOD DETECTION - Most corruption caught</span>'
+            
+            html += f"""
+        <tr>
+            <td><strong>{workload.upper()}</strong></td>
+            <td>{stats['total']}</td>
+            <td>{stats['hash_mismatches']}</td>
+            <td>{detection_rate:.1f}%</td>
+            <td>{stats['total'] - stats['crashes']} ({completion_rate:.1f}%)</td>
+            <td>{stats['silent_failures']}</td>
+            <td>{assessment}</td>
+        </tr>"""
+        
+        html += """
+    </table>
+    
+    <div class="metric">
+        <h3>Silent Corruption Risk Assessment</h3>
+        <ul>
+"""
+        
+        # Add risk assessment based on silent failures
+        total_silent_failures = sum(stats["silent_failures"] for stats in workload_detection.values())
+        if total_silent_failures > 0:
+            html += """
+            <li class="error"><strong>HIGH RISK:</strong> Applications completed successfully with corrupted data</li>
+            <li class="error">Data integrity compromised without any error signals</li>
+            <li class="error">Results may be incorrect but appear valid</li>
+"""
+        else:
+            # Check if we detected corruption
+            total_hash_mismatches = sum(stats["hash_mismatches"] for stats in workload_detection.values())
+            if total_hash_mismatches > 0:
+                html += """
+            <li class="status-warn"><strong>MEDIUM RISK:</strong> Corrupted data was detected via hash comparison</li>
+            <li>Applications crashed during corrupted data processing (defensive behavior)</li>
+            <li>Hash-based detection is working, but inline verification is recommended</li>
+"""
+            else:
+                html += """
+            <li class="status-pass"><strong>LOW RISK:</strong> No silent failures detected in this test run</li>
+            <li>Applications either detected corruption or crashed appropriately</li>
+            <li>Consider testing with higher corruption rates for stress testing</li>
+"""
+        
+        html += """
+        </ul>
+    </div>
+"""
+        
+        return html
+
     def _generate_phase_detail_sections(self):
         """Generate detailed sections for each phase"""
         phase_configs = {
@@ -542,7 +700,7 @@ class HTMLReportGenerator:
                 "test_types": "Read, Write (3 fatal error codes × 2 operations = 6 tests per workload) + Checkpoint Save/Load for ResNet-50",
                 "fault_models": "Permanent Write Failure, Permanent Read Failure",
                 "workload_details": "HDF5: read/write operations | LAMMPS: HDF5 checkpoint errors | ResNet-50: .pt checkpoint save/load errors",
-                "rationale": "EINTR (4) and EAGAIN (11) cause infinite retry loops in well-behaved POSIX applications. Kept only fatal errors (EIO=5, ENOMEM=12, ENOSPC=28) that fail immediately without retry.",
+                # "rationale": "EINTR (4) and EAGAIN (11) cause infinite retry loops in well-behaved POSIX applications. Kept only fatal errors (EIO=5, ENOMEM=12, ENOSPC=28) that fail immediately without retry.",
                 "key_metrics": "Crash rate per error code, error detection rate, data preservation"
             },
             "short_io": {
