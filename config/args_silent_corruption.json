@@ -7,12 +7,13 @@
     "/home/anila/fuse_test/mount"
   ],
   "fault_injection": {
-    "delay_ms": 2,
+    "delay_ms": 0,
     "fail_rate": 0,
     "transient_write_error_rate": 0.0,
     "permanent_write": false,
     "drop_writes": false,
     "silent_corruption": true,
+    "corruption_rate": 0.1,
     "error_code": 0,
     "short_read_bytes": 0,
     "short_write_bytes": 0

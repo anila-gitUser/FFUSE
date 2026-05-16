@@ -60,7 +60,8 @@ static int fi_delay_ms = 0;       // artificial delay
 static int fi_drop_writes = 0;    // int or boolean???
 bool fi_permanent_write = false;
 float fi_transient_write_error_rate = 0.0;
-bool fi_silent_corruption = false;
+bool fi_silent_corruption = false;  // Initialize to false
+float fi_corruption_rate = 0.0;   // bit corruption rate (0.0 - 1.0)
 static int fi_error_code = 0;     // specific error code to inject (0 = none)
 static int fi_short_read_bytes = 0;    // bytes to short reads by (0 = none)
 static int fi_short_write_bytes = 0;   // bytes to short writes by (0 = none)
@@ -68,11 +69,20 @@ static int fi_short_write_bytes = 0;   // bytes to short writes by (0 = none)
 /* Simple JSON parser for fault injection config */
 static int parse_fault_injection_config(const char *config_path)
 {
+	fprintf(stderr, "[CONFIG] Attempting to load config from: '%s'\n", config_path);
 	FILE *f = fopen(config_path, "r");
 	if (!f) {
-		fprintf(stderr, "Warning: Could not open config file '%s'\n", config_path);
+		fprintf(stderr, "[CONFIG] Failed to open config file '%s'\n", config_path);
+		fprintf(stderr, "[CONFIG] Current working directory: ");
+		char cwd[PATH_MAX];
+		if (getcwd(cwd, sizeof(cwd)) != NULL) {
+			fprintf(stderr, "%s\n", cwd);
+		} else {
+			fprintf(stderr, "unknown\n");
+		}
 		return -1;
 	}
+	fprintf(stderr, "[CONFIG] Successfully opened config file '%s'\n", config_path);
 
 	/* Read entire file */
 	if (fseek(f, 0, SEEK_END) != 0) {
@@ -143,7 +153,7 @@ static int parse_fault_injection_config(const char *config_path)
 		sscanf(drop_key, "\"drop_writes\": %d", &fi_drop_writes);
 	}
 
-	/* Extract silent_corruption */
+/* Extract silent_corruption */
 	char *silent_key = strstr(fi_start, "\"silent_corruption\"");
 	if (silent_key) {
 		char *value_start = strchr(silent_key, ':');
@@ -151,8 +161,17 @@ static int parse_fault_injection_config(const char *config_path)
 			while (*value_start && (*value_start == ':' || isspace(*value_start))) {
 				value_start++;
 			}
-			fi_silent_corruption = (strncmp(value_start, "true", 4) == 0);
+			int silent_value = (strncmp(value_start, "true", 4) == 0) || (strncmp(value_start, "1", 1) == 0);
+			fi_silent_corruption = silent_value;
+			fprintf(stderr, "[CONFIG] Silent corruption set to: %s\n", silent_value ? "true" : "false");
 		}
+	}
+
+	/* Extract corruption_rate */
+	char *corruption_rate_key = strstr(fi_start, "\"corruption_rate\"");
+	if (corruption_rate_key) {
+		sscanf(corruption_rate_key, "\"corruption_rate\": %f", &fi_corruption_rate);
+		fprintf(stderr, "[CONFIG] Corruption rate set to: %f (%.2f%%)\n", fi_corruption_rate, fi_corruption_rate * 100.0);
 	}
 
 /* Extract error_code */
@@ -218,10 +237,12 @@ static void fi_init(void)
 	}
 
 	const char *env_config = getenv("FI_CONFIG_PATH");
+	fprintf(stderr, "[CONFIG] FI_CONFIG_PATH environment variable: %s\n", 
+	        env_config ? env_config : "not set");
 	
 	const char *config_paths[] = {
 		env_config ? env_config : NULL,
-		startup_args[0] ? startup_args : NULL,
+		"config/args_silent_corruption.json",        // silent corruption configuration
 		"config/args_baseline.json",                 // default configuration
 		NULL
 	};
@@ -229,9 +250,11 @@ static void fi_init(void)
 	for (int i = 0; config_paths[i] != NULL; i++) {
 		if (config_paths[i] == NULL)
 			continue;
+		fprintf(stderr, "[CONFIG] Trying config path [%d]: '%s'\n", i, config_paths[i]);
 		if (parse_fault_injection_config(config_paths[i]) == 0) {
 			strncpy(active_config_path, config_paths[i], sizeof(active_config_path) - 1);
 			active_config_path[sizeof(active_config_path) - 1] = '\0';
+			fprintf(stderr, "[CONFIG] Successfully loaded fault injection config from: %s\n", active_config_path);
 			break;  // Successfully loaded, stop searching
 		}
 	}
@@ -239,8 +262,9 @@ static void fi_init(void)
 	if (active_config_path[0] == '\0') {
 		strncpy(active_config_path, "config/args_baseline.json", sizeof(active_config_path) - 1);
 		active_config_path[sizeof(active_config_path) - 1] = '\0';
+		fprintf(stderr, "[CONFIG] Warning: No config loaded, using default: %s\n", active_config_path);
 	} else {
-		fprintf(stderr, "Setting active config path to: %s\n", active_config_path);
+		fprintf(stderr, "[CONFIG] Active config path: %s\n", active_config_path);
 	}
 
 	// /* Environment variables override config file */
@@ -267,6 +291,7 @@ fprintf(stderr,
      "  FI_DROP_WRITES=%s\n"
      "  FI_TRANSIENT_WRITE_ERROR_RATE=%.3f\n"
      "  FI_SILENT_CORRUPTION=%s\n"
+     "  FI_CORRUPTION_RATE=%.4f\n"
      "  FI_ERROR_CODE=%d\n"
      "  FI_SHORT_READ_BYTES=%d\n"
      "  FI_SHORT_WRITE_BYTES=%d\n",
@@ -275,6 +300,7 @@ fprintf(stderr,
 	fi_drop_writes ? "true" : "false",
 	fi_transient_write_error_rate,
 	fi_silent_corruption ? "true" : "false",
+	fi_corruption_rate,
 	fi_error_code,
 	fi_short_read_bytes,
 	fi_short_write_bytes);
@@ -588,7 +614,7 @@ static int xmp_read(const char *path, char *buf, size_t size, off_t offset,
 	int res;
 
 	if(fi == NULL)
-		fd = open(path, O_RDONLY);
+		fd = open(path, O_RDWR);  // Open read-write for silent corruption support
 	else
 		fd = fi->fh;
 	
@@ -650,32 +676,66 @@ static int xmp_read(const char *path, char *buf, size_t size, off_t offset,
 			res = -errno;
 	}
 
-	// FI: Silent data corruption - corrupt file on disk (if file is .h5)
-	if (fi_silent_corruption && res > 0 && strstr(path, ".h5") != NULL) {
-		if (rand() % 100 < 100) {  // 100% chance for testing
+	// FI: Silent data corruption - corrupt file on disk (for .h5, .pt files and LAMMPS checkpoints)
+	bool should_corrupt = false;
+	if (fi_silent_corruption && res > 0) {
+		const char *basename = strrchr(path, '/');
+		basename = basename ? basename + 1 : path;
+		should_corrupt = (strstr(path, ".h5") != NULL) ||
+		                 (strstr(path, ".pt") != NULL) ||
+		                 (strncmp(basename, "restart.", 8) == 0);  // LAMMPS restart files
+	}
+	if (should_corrupt) {
+		if (rand() % 1000 < (int)(fi_corruption_rate * 1000)) {  // Use corruption_rate setting
 			// Corrupt bytes in the backing file, not just the buffer
 			off_t file_corrupt_offset = offset + 10 + (rand() % (res > 20 ? res - 20 : 10));
 			unsigned int num_bytes = 1 + (rand() % 4);  // 1-4 bytes
 			unsigned char bad_data[] = {0xDE, 0xAD, 0xBE, 0xEF};
 			
-			// Write corruption to the backing file
-			lseek(fd, file_corrupt_offset, SEEK_SET);
-			size_t written = write(fd, bad_data, num_bytes);
-			
-			if (written > 0) {
-				fprintf(stderr, "[FI] SILENT CORRUPTION: corrupted %zu bytes at file offset %ld (read offset=%lu, read res=%d)\n",
-					written, (long)file_corrupt_offset, (unsigned long)offset, res);
+			// Open file separately for writing corruption
+			int corruption_fd = open(path, O_RDWR);
+			if (corruption_fd == -1) {
+				fprintf(stderr, "[FI] SILENT CORRUPTION: Failed to open file for corruption: %s\n", path);
+				perror("open");
+			} else {
+				fprintf(stderr, "[FI] SILENT CORRUPTION: Opening separate fd for corruption\n");
 				
-				// Update the buffer to match the corruption we just wrote
-				if (file_corrupt_offset >= offset && 
-				    file_corrupt_offset < (off_t)(offset + res)) {
-					unsigned int buf_offset = file_corrupt_offset - offset;
-					unsigned int bytes_in_buffer = num_bytes;
-					if (buf_offset + bytes_in_buffer > (unsigned int)res)
-						bytes_in_buffer = res - buf_offset;
+				// Write corruption to the backing file using separate FD
+				off_t lseek_result = lseek(corruption_fd, file_corrupt_offset, SEEK_SET);
+				if (lseek_result == -1) {
+					fprintf(stderr, "[FI] SILENT CORRUPTION: lseek failed at offset %ld\n", (long)file_corrupt_offset);
+					perror("lseek");
+				} else {
+					fprintf(stderr, "[FI] SILENT CORRUPTION: lseek succeeded to offset %ld\n", (long)lseek_result);
+				}
+				
+				ssize_t written_signed = write(corruption_fd, bad_data, num_bytes);
+				size_t written = (written_signed >= 0) ? (size_t)written_signed : 0;
+				
+				fprintf(stderr, "[FI] SILENT CORRUPTION: write() returned %zd (requested %u bytes)\n", 
+					written_signed, num_bytes);
 					
-					for (unsigned int i = 0; i < bytes_in_buffer && i < 4; i++) {
-						((unsigned char*)buf)[buf_offset + i] = bad_data[i];
+				if (written_signed == -1) {
+					perror("write");
+				}
+				
+				close(corruption_fd);  // Close the separate corruption fd
+				
+				if (written > 0) {
+					fprintf(stderr, "[FI] SILENT CORRUPTION: corrupted %zu bytes at file offset %ld (read offset=%lu, read res=%d)\n",
+						written, (long)file_corrupt_offset, (unsigned long)offset, res);
+					
+					// Update the buffer to match the corruption we just wrote
+					if (file_corrupt_offset >= offset && 
+					    file_corrupt_offset < (off_t)(offset + res)) {
+						unsigned int buf_offset = file_corrupt_offset - offset;
+						unsigned int bytes_in_buffer = num_bytes;
+						if (buf_offset + bytes_in_buffer > (unsigned int)res)
+							bytes_in_buffer = res - buf_offset;
+						
+						for (unsigned int i = 0; i < bytes_in_buffer && i < 4; i++) {
+							((unsigned char*)buf)[buf_offset + i] = bad_data[i];
+						}
 					}
 				}
 			}
@@ -746,8 +806,16 @@ static int xmp_write(const char *path, const char *buf, size_t size,
        		 return size;   // lie: report success
    	 }
 
-	// FI: HDF5-specific corruption (if file is .h5) - only in Phase 5 and 7
-	if (fi_silent_corruption && strstr(path, ".h5") != NULL) {
+	// FI: HDF5-specific corruption (for checkpoint files) - only in Phase 5 and 7
+	bool should_corrupt_write = false;
+	if (fi_silent_corruption) {
+		const char *basename = strrchr(path, '/');
+		basename = basename ? basename + 1 : path;
+		should_corrupt_write = (strstr(path, ".h5") != NULL) ||
+		                       (strstr(path, ".pt") != NULL) ||
+		                       (strncmp(basename, "restart.", 8) == 0);  // LAMMPS restart files
+	}
+	if (should_corrupt_write) {
 		fault_config_t hdf5_config = {
 			.type = FAULT_DATA,
 			.offset = 100 + (rand() % 1000),

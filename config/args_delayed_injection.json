@@ -12,6 +12,10 @@
     "transient_write_error_rate": 0.1,
     "permanent_write": false,
     "drop_writes": 0,
-    "silent_corruption": false
+    "silent_corruption": false,
+    "corruption_rate": 0.0,
+    "error_code": 0,
+    "short_read_bytes": 0,
+    "short_write_bytes": 0
   }
 }
