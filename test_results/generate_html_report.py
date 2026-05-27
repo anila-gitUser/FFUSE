@@ -450,18 +450,15 @@ class HTMLReportGenerator:
                 phase_workload_stats[phase][workload] = {
                     "total": 0,
                     "crashes": 0,
-                    "crashes_without_error": 0,
                     "silent_failures": 0,
                     "data_ok": 0,
-                    "hash_mismatches": 0  # Track hash mismatches for silent corruption detection
+                    "hash_mismatches": 0
                 }
             
             stats = phase_workload_stats[phase][workload]
             stats["total"] += 1
             if result.get("application_crashed", False):
                 stats["crashes"] += 1
-                if not result.get("error_reported", False):
-                    stats["crashes_without_error"] += 1
             if result.get("silent_failure", False):
                 stats["silent_failures"] += 1
             if result.get("data_integrity_ok", False):
@@ -483,10 +480,6 @@ class HTMLReportGenerator:
             aggregate_data_rate = total_data_ok / total_tests * 100 if total_tests > 0 else 0
             aggregate_silent_rate = total_silent / total_tests * 100 if total_tests > 0 else 0
             
-            # Calculate aggregate FIORE score for the phase
-            total_crashes_without_error = sum(w["crashes_without_error"] for w in workloads.values())
-            aggregate_fiore = total_crashes_without_error / total_tests if total_tests > 0 else 0
-            
             # Get all workload types (hdf5, lammps, etc.) - filter out ior
             workload_types = sorted([k for k in workloads.keys() if k != "ior"])
             workload_columns = ""
@@ -496,7 +489,6 @@ class HTMLReportGenerator:
                 w_stats = workloads[workload]
                 w_crash_rate = w_stats["crashes"] / w_stats["total"] * 100 if w_stats["total"] > 0 else 0
                 w_data_rate = w_stats["data_ok"] / w_stats["total"] * 100 if w_stats["total"] > 0 else 0
-                w_fiore = w_stats["crashes_without_error"] / w_stats["total"] if w_stats["total"] > 0 else 0
                 
                 # Calculate corruption detection rate for this phase
                 corruption_detected = w_stats.get("hash_mismatches", 0)
@@ -518,7 +510,7 @@ class HTMLReportGenerator:
             <span class="{crash_color}">{w_stats['crashes']}/{w_stats['total']} crashes ({w_crash_rate:.1f}%)</span><br/>
             {w_stats['data_ok']}/{w_stats['total']} OK ({w_data_rate:.1f}%)<br/>
             {w_stats['silent_failures']} silent<br/>
-            {corruption_warning}FIORE: {w_fiore:.3f}</td>"""
+            {corruption_warning}</td>"""
             
             rows += f"""
         <tr>
@@ -539,7 +531,7 @@ class HTMLReportGenerator:
         all_workloads = sorted(list(all_workloads))
         
         workload_headers = f"""
-            <th colspan="{len(all_workloads)}">Workload Breakdown (Crashes / Success Rate / Silent Failures / Corruption Detected / FIORE)</th>"""
+            <th colspan="{len(all_workloads)}">Workload Breakdown (Crashes / Success Rate / Silent Failures / Corruption Detected)</th>"""
         
         return f"""
     <h2>Actual Results by Test Phase (Multi-Workload)</h2>
