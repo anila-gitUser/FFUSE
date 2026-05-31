@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Generate HTML report from test results - Updated for 7-phase workflow with HDF5 + LAMMPS + ResNet-50
+Generate HTML report from test results - Updated for 7-phase workflow with LAMMPS + ResNet-50
 Matches ORCHESTRATION_WORKFLOW.md specification
-Supports multiple workload types (HDF5, LAMMPS, ResNet-50) - IOR tests disabled
+Supports multiple workload types (LAMMPS, ResNet-50) - HDF5 and IOR tests disabled
 """
 
 import json
@@ -11,7 +11,7 @@ from pathlib import Path
 from datetime import datetime
 
 class HTMLReportGenerator:
-    """Generate HTML report from test results - 7-phase workflow with multi-workload support (HDF5, LAMMPS, ResNet-50)"""
+    """Generate HTML report from test results - 7-phase workflow with multi-workload support (LAMMPS, ResNet-50)"""
     
     def __init__(self, results_dir="/home/anila/test_results",
                  findings_file="/home/anila/test_results/research_findings.json"):
@@ -102,7 +102,7 @@ class HTMLReportGenerator:
         }
     
     def calculate_metrics_by_workload(self):
-        """Calculate metrics broken down by workload type (HDF5, IOR, etc.)"""
+        """Calculate metrics broken down by workload type (LAMMPS, ResNet-50)"""
         self.metrics_by_workload = {}
         
         # Get all unique workload types
@@ -237,7 +237,7 @@ class HTMLReportGenerator:
         html = """<!DOCTYPE html>
                     <html>
                     <head>
-                        <title>HDF5 + LAMMPS + ResNet-50 Fault Injection Testing Report</title>
+                        <title>LAMMPS + ResNet-50 Fault Injection Testing Report</title>
                         <style>
                             body { font-family: Arial, sans-serif; margin: 20px; background-color: #f9f9f9; }
                             h1 { color: #333; border-bottom: 3px solid #007acc; padding-bottom: 10px; }
@@ -259,13 +259,12 @@ class HTMLReportGenerator:
                             footer { margin-top: 50px; padding-top: 20px; border-top: 1px solid #ccc; color: #666; font-size: 12px; }
 .phase-config { background: #f0f0f0; padding: 10px; border-radius: 5px; font-size: 14px; }
 .workload-label { display: inline-block; padding: 2px 6px; border-radius: 3px; font-size: 11px; margin-right: 5px; }
-                              .workload-hdf5 { background-color: #e3f2fd; color: #1565c0; }
-                              .workload-lammps { background-color: #fff3e0; color: #e65100; }
-                              .workload-resnet50 { background-color: #e8f5e9; color: #2e7d32; }
+.workload-lammps { background-color: #fff3e0; color: #e65100; }
+                               .workload-resnet50 { background-color: #e8f5e9; color: #2e7d32; }
                         </style>
                     </head>
                     <body>
-                        <h1>HDF5 + LAMMPS + ResNet-50 Fault Injection Testing Report</h1>
+                        <h1>LAMMPS + ResNet-50 Fault Injection Testing Report</h1>
                     """
 
         html += self._generate_executive_summary()
@@ -292,10 +291,10 @@ class HTMLReportGenerator:
         total_phases = len(self.phase_data)
         metrics = self.robustness_metrics
         
-        # Workload summary (filter out ior)
+        # Workload summary (filter out ior and hdf5)
         workload_summary = ""
         for workload, stats in sorted(self.metrics_by_workload.items()):
-            if workload != "ior":  # Filter out IOR from summary
+            if workload not in ["ior", "hdf5"]:  # Filter out IOR and HDF5 from summary
                 fiore_score = stats.get("fiore_score", 0)
                 workload_summary += f"<br/><strong>{workload.upper()}:</strong> {stats['total_tests']} tests, "
                 workload_summary += f"Crash Rate: {stats['crash_rate']}, Silent Failure Rate: {stats['silent_failure_rate']}, "
@@ -349,7 +348,7 @@ class HTMLReportGenerator:
         """Generate test phases overview header with workload breakdown"""
         html = """
     <h2>Test Phases Overview</h2>
-    <p>Each phase tests HDF5 (library-level I/O), LAMMPS (HPC application), and ResNet-50 (AI workload) under the same fault conditions.</p>
+    <p>Each phase tests LAMMPS (HPC application) and ResNet-50 (AI workload) under the same fault conditions.</p>
 """
         
         # Add per-phase workload summary
@@ -480,8 +479,8 @@ class HTMLReportGenerator:
             aggregate_data_rate = total_data_ok / total_tests * 100 if total_tests > 0 else 0
             aggregate_silent_rate = total_silent / total_tests * 100 if total_tests > 0 else 0
             
-            # Get all workload types (hdf5, lammps, etc.) - filter out ior
-            workload_types = sorted([k for k in workloads.keys() if k != "ior"])
+            # Get all workload types (lammps, resnet50) - filter out hdf5 and ior
+            workload_types = sorted([k for k in workloads.keys() if k not in ["ior", "hdf5"]])
             workload_columns = ""
             
             # Create columns for each workload
@@ -526,7 +525,7 @@ class HTMLReportGenerator:
         # Build column headers dynamically based on workloads present (filter out ior)
         all_workloads = set()
         for phase_data in phase_workload_stats.values():
-            all_workloads.update([k for k in phase_data.keys() if k != "ior"])
+            all_workloads.update([k for k in phase_data.keys() if k not in ["ior", "hdf5"]])
         all_workloads = sorted(all_workloads)
         all_workloads = sorted(list(all_workloads))
         
@@ -609,7 +608,7 @@ class HTMLReportGenerator:
         
         # Filter out ior from display
         for workload, stats in sorted(workload_detection.items()):
-            if workload == "ior":
+            if workload in ["ior", "hdf5"]:
                 continue
             
             detection_rate = stats["hash_mismatches"] / stats["total"] * 100 if stats["total"] > 0 else 0
@@ -691,7 +690,7 @@ class HTMLReportGenerator:
                 "focus": "Error handling for fatal I/O scenarios without retry loops",
                 "test_types": "Read, Write (3 fatal error codes × 2 operations = 6 tests per workload) + Checkpoint Save/Load for ResNet-50",
                 "fault_models": "Permanent Write Failure, Permanent Read Failure",
-                "workload_details": "HDF5: read/write operations | LAMMPS: HDF5 checkpoint errors | ResNet-50: .pt checkpoint save/load errors",
+                "workload_details": "LAMMPS: HDF5 checkpoint errors | ResNet-50: .pt checkpoint save/load errors",
                 # "rationale": "EINTR (4) and EAGAIN (11) cause infinite retry loops in well-behaved POSIX applications. Kept only fatal errors (EIO=5, ENOMEM=12, ENOSPC=28) that fail immediately without retry.",
                 "key_metrics": "Crash rate per error code, error detection rate, data preservation"
             },
@@ -701,7 +700,7 @@ class HTMLReportGenerator:
                 "test_scenarios": "Short by 512, 1024, 2048, 3072 bytes",
                 "operations": "Read, Write (4 variants × 2 operations = 8 tests per workload) | 4 variants for ResNet-50 checkpoint I/O",
                 "fault_models": "Short Write (xmp_write:680-699), Short Read (xmp_read:592-610)",
-                "workload_details": "HDF5: short read/write | LAMMPS: short HDF5 checkpoint I/O | ResNet-50: short .pt checkpoint I/O",
+                "workload_details": "LAMMPS: short HDF5 checkpoint I/O | ResNet-50: short .pt checkpoint I/O",
                 "key_metrics": "Retry success rate, data loss detection, completion time"
             },
             "transient": {
@@ -710,7 +709,7 @@ class HTMLReportGenerator:
                 "error_types": "EIO, ENOMEM, ENOSPC (fatal errors instead of EAGAIN/EINTR)",
                 "retry_scenarios": "25%, 50%, 75%, 100% error rates",
                 "fault_models": "Transient Write Error Rate (xmp_write:652-658), Transient Read Error Rate (xmp_read:582-590)",
-                "workload_details": "HDF5: transient read/write | LAMMPS: transient HDF5 checkpoint errors | ResNet-50: transient .pt checkpoint I/O",
+                "workload_details": "LAMMPS: transient HDF5 checkpoint errors | ResNet-50: transient .pt checkpoint I/O",
                 "key_metrics": "Retry count accuracy, recovery success after transient faults, timeout behavior"
             },
             "cascading": {
@@ -718,7 +717,7 @@ class HTMLReportGenerator:
                 "focus": "Combined fault mode handling and stress testing",
                 "scenarios": "Rapid sequential operations, Mixed error codes in sequence, Combined fault configuration",
                 "fault_models": "All fault models combined (delay, fail_rate, transient, drop_writes, silent_corruption)",
-                "workload_details": "HDF5: combined fault modes | LAMMPS: cascading HDF5 checkpoint faults | ResNet-50: cascading .pt checkpoint faults",
+                "workload_details": "LAMMPS: cascading HDF5 checkpoint faults | ResNet-50: cascading .pt checkpoint faults",
                 "key_metrics": "FIORE score, robustness under stress"
             },
 "delayed_injection": {
@@ -726,14 +725,14 @@ class HTMLReportGenerator:
                 "focus": "Timeout handling, retry logic, throughput degradation under high latency",
                 "test_scenarios": "100ms, 500ms, 1000ms, 2000ms delays",
                 "fault_models": "Delay Injection with Fail Rate and Transient Errors (xmp_write:710-730 + xmp_read:614-630)",
-                "workload_details": "HDF5: delayed read/write | LAMMPS: delayed HDF5 checkpoint I/O | ResNet-50: delayed .pt checkpoint I/O",
+                "workload_details": "LAMMPS: delayed HDF5 checkpoint I/O | ResNet-50: delayed .pt checkpoint I/O",
                 "key_metrics": "Timeout success rate, retry behavior under latency, throughput impact"
 },
             "silent_corruption": {
                 "description": "Bit-level corruption without error reporting (no POSIX error code)",
-                "focus": "Data integrity detection when filesystem doesn\\'t report errors",
+                "focus": "Data integrity detection when filesystem doesn\'t report errors",
                 "test_scenarios": "1/10K, 5/10K, 10/10K bit corruption rates",
-                "workload_details": "HDF5: corrupted data blocks | LAMMPS: corrupted HDF5 checkpoints | ResNet-50: corrupted .pt checkpoints",
+                "workload_details": "LAMMPS: corrupted HDF5 checkpoints | ResNet-50: corrupted .pt checkpoints",
                 "fault_models": "Silent Corruption (xmp_write:740-760, in-flight data modification)",
                 "key_metrics": "Silent failure rate, hash mismatch detection, crash on corrupted data"
             }
@@ -760,15 +759,15 @@ class HTMLReportGenerator:
         """Generate expected test counts section"""
         return """
     <h2>Test Coverage Details</h2>
-    <p>Each phase includes tests for HDF5, LAMMPS, and ResNet-50 workloads. EINTR/EAGAIN error codes disabled to prevent infinite retry loops (using only fatal errors: EIO, ENOMEM, ENOSPC).</p>
+    <p>Each phase includes tests for LAMMPS and ResNet-50 workloads. EINTR/EAGAIN error codes disabled to prevent infinite retry loops (using only fatal errors: EIO, ENOMEM, ENOSPC).</p>
     <ul>
-        <li><strong>Phase 1 (Baseline):</strong> 3 tests (HDF5 read + LAMMPS MD simulation + ResNet-50 training) [IOR disabled]</li>
-        <li><strong>Phase 2 (Errors):</strong> 18 tests (3 fatal error codes × 2 operations × 3 workloads) [IOR disabled, using only: EIO, ENOMEM, ENOSPC]</li>
-        <li><strong>Phase 3 (Short I/O):</strong> 12 tests (4 short amounts × 3 workloads)</li>
-        <li><strong>Phase 4 (Transient):</strong> 12 tests (4 failure rates × 3 workloads) [Modified: uses fatal errors instead of transient]</li>
-        <li><strong>Phase 5 (Cascading):</strong> 9 tests (3 scenarios × 3 workloads)</li>
-        <li><strong>Phase 6 (Delayed Injection):</strong> 12 tests (4 latencies × 3 workloads) [Modified: uses fatal errors + delay]</li>
-        <li><strong>Phase 7 (Silent Corruption):</strong> 9 tests (3 corruption rates × 3 workloads)</li>
+        <li><strong>Phase 1 (Baseline):</strong> 2 tests (LAMMPS MD simulation + ResNet-50 training) [HDF5 and IOR disabled]</li>
+        <li><strong>Phase 2 (Errors):</strong> 12 tests (3 fatal error codes × 2 workloads) [HDF5 and IOR disabled, using only: EIO, ENOMEM, ENOSPC]</li>
+        <li><strong>Phase 3 (Short I/O):</strong> 8 tests (4 short amounts × 2 workloads)</li>
+        <li><strong>Phase 4 (Transient):</strong> 8 tests (4 failure rates × 2 workloads) [Modified: uses fatal errors instead of transient]</li>
+        <li><strong>Phase 5 (Cascading):</strong> 6 tests (3 scenarios × 2 workloads)</li>
+        <li><strong>Phase 6 (Delayed Injection):</strong> 8 tests (4 latencies × 2 workloads) [Modified: uses fatal errors + delay]</li>
+        <li><strong>Phase 7 (Silent Corruption):</strong> 6 tests (3 corruption rates × 2 workloads)</li>
     </ul>
 """
 
@@ -996,7 +995,7 @@ test_results.json:
 \', \'.join(sorted([w for w in self.metrics_by_workload.keys() if w != 'ior'])).upper() + \"}}</p>
         <p>Total Configurations: {len(self.phase_data)} phase-specific JSON files in config/ directory</p>
         <p>Total Output Files: {len(self.phase_data)} phase-specific results + test_results_merged.json + test_results.json</p>
-        <p><em>Note: IOR tests disabled. ResNet-50 tests require PyTorch installation.</em></p>
+        <p><em>Note: HDF5 and IOR tests disabled. ResNet-50 tests require PyTorch installation.</em></p>
     </footer>
 """
     

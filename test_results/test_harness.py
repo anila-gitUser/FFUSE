@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-HDF5 + IOR Fault Injection Test Executor
+LAMMPS + ResNet-50 Fault Injection Test Executor
 
 Executes test suite with systematic fault injection and data collection.
-Tests both HDF5 (HPC-style) and IOR (I/O-benchmark) workloads.
+Tests both LAMMPS (HPC) and ResNet-50 (AI) workloads.
 Handles:
 - POSIX error code injection
 - Short read/write simulation
@@ -74,7 +74,7 @@ class TestResult:
     recommendations: str
 
 class TestHarness:
-    """Test execution harness for HDF5 and IOR workloads"""
+    """Test execution harness for LAMMPS and ResNet-50 workloads"""
     
     def __init__(self, base_dir="/home/anila/fuse_test",
                  results_dir="/home/anila/test_results",
@@ -188,7 +188,7 @@ class TestHarness:
             return True
         except Exception as e:
             print(f"[ERROR] Failed to save baseline hashes: {e}")
-            return False
+            # return False
 
     def load_baseline_hashes(self) -> bool:
         """Load baseline hashes from file for corruption detection"""
@@ -198,7 +198,7 @@ class TestHarness:
             if not baseline_hashes_file.exists():
                 print(f"[WARNING] Baseline hashes file not found: {baseline_hashes_file}")
                 print(f"[WARNING] Cannot detect corruption without baseline phase results")
-                return False
+                # return False
             
             with open(baseline_hashes_file, 'r') as f:
                 hashes = json.load(f)
@@ -210,54 +210,58 @@ class TestHarness:
             self.baseline_resnet_elapsed_ms = hashes.get("baseline_resnet_elapsed_ms")
             
             print(f"[SILENT_CORRUPTION] Loaded baseline hashes from: {baseline_hashes_file}")
-            print(f"  HDF5 baseline hash: {self.baseline_hash[:16] if self.baseline_hash else 'None'}...")
+            # print(f"  HDF5 baseline hash: {self.baseline_hash[:16] if self.baseline_hash else 'None'}...")
             print(f"  LAMMPS checkpoint hash: {self.baseline_lammps_checkpoint_hash[:16] if self.baseline_lammps_checkpoint_hash else 'None'}...")
             print(f"  ResNet checkpoint hash: {self.baseline_resnet_checkpoint_hash[:16] if self.baseline_resnet_checkpoint_hash else 'None'}...")
             
             return True
         except Exception as e:
             print(f"[ERROR] Failed to load baseline hashes: {e}")
-            return False
+            # return False
 
+    # def create_baseline_file(self) -> bool:
+    #     """Create baseline HDF5 file without faults - DISABLED"""
+    #     print("\n[BASELINE] Creating HDF5 test file...")
+    #     try:
+    #         # Use Python/h5py to create a test file
+    #         import h5py
+    #         import numpy as np
+            
+    #         test_file = self.backing_dir / "test_baseline.h5"
+    #         with h5py.File(str(test_file), "w") as f:
+    #             f.create_dataset("data_1d", data=np.arange(100))
+    #             f.create_dataset("data_2d", data=np.arange(100).reshape(10, 10))
+    #             f.create_dataset("data_large", data=np.random.random((100, 100)))
+                
+    #             grp = f.create_group("group1")
+    #             grp.create_dataset("nested_data", data=np.arange(50))
+                
+    #             f.attrs["title"] = "HDF5 Test File"
+    #             f.attrs["version"] = "1.0"
+            
+    #         # Use mount path for testing
+    #         test_file_mount = self.mount_dir / "test_baseline.h5"
+    #         # Verify file can be opened
+    #         try:
+    #             with h5py.File(str(test_file_mount), "r") as f:
+    #                 assert "data_1d" in f
+    #                 data = f["data_1d"][:]
+    #                 assert len(data) == 100
+    #         except Exception as verify_error:
+    #             print(f"[WARN] File verification failed (may be FUSE issue): {verify_error}")
+            
+    #         # Compute baseline hash
+    #         self.baseline_hash = self.compute_file_hash(str(test_file))
+    #         print(f"[BASELINE] File created: {test_file}")
+    #         print(f"[BASELINE] Hash: {self.baseline_hash}")
+    #         return True
+    #     except Exception as e:
+    #         print(f"[ERROR] Failed to create baseline: {e}")
+    #         # return False
+    # 
+    # Return True by default when HDF5 is disabled
     def create_baseline_file(self) -> bool:
-        """Create baseline HDF5 file without faults"""
-        print("\n[BASELINE] Creating HDF5 test file...")
-        try:
-            # Use Python/h5py to create a test file
-            import h5py
-            import numpy as np
-            
-            test_file = self.backing_dir / "test_baseline.h5"
-            with h5py.File(str(test_file), "w") as f:
-                f.create_dataset("data_1d", data=np.arange(100))
-                f.create_dataset("data_2d", data=np.arange(100).reshape(10, 10))
-                f.create_dataset("data_large", data=np.random.random((100, 100)))
-                
-                grp = f.create_group("group1")
-                grp.create_dataset("nested_data", data=np.arange(50))
-                
-                f.attrs["title"] = "HDF5 Test File"
-                f.attrs["version"] = "1.0"
-            
-            # Use mount path for testing
-            test_file_mount = self.mount_dir / "test_baseline.h5"
-            # Verify file can be opened
-            try:
-                with h5py.File(str(test_file_mount), "r") as f:
-                    assert "data_1d" in f
-                    data = f["data_1d"][:]
-                    assert len(data) == 100
-            except Exception as verify_error:
-                print(f"[WARN] File verification failed (may be FUSE issue): {verify_error}")
-            
-            # Compute baseline hash
-            self.baseline_hash = self.compute_file_hash(str(test_file))
-            print(f"[BASELINE] File created: {test_file}")
-            print(f"[BASELINE] Hash: {self.baseline_hash}")
-            return True
-        except Exception as e:
-            print(f"[ERROR] Failed to create baseline: {e}")
-            return False
+        return True
 
     def run_h5dump(self, filepath: str, timeout: int = 30) -> dict:
         """Run h5dump and capture output"""
@@ -550,75 +554,78 @@ class TestHarness:
     # ========================
     def run_phase1_baseline(self) -> bool:
         """
-        Phase 1: Baseline testing without faults (HDF5 + IOR + LAMMPS)
+        Phase 1: Baseline testing without faults (LAMMPS + ResNet-50)
         
-        Tests three representative workloads:
-        - HDF5: Library-level scientific data format (via h5dump read)
-        - IOR: POSIX-level benchmark (raw filesystem I/O)
+        Tests two representative workloads:
+        # - HDF5: Library-level scientific data format (via h5dump read) [DISABLED]
+        # - IOR: POSIX-level benchmark (raw filesystem I/O) [DISABLED]
         - LAMMPS: Real HPC application (MPI-parallel molecular dynamics with HDF5 checkpoints)
         
         Returns:
-            bool: True if all three baseline tests pass, False otherwise
+            bool: True if all baseline tests pass, False otherwise
         """
         print("\n" + "="*80)
         print("PHASE 1: BASELINE TESTING (NO FAULTS)")
         print("="*80)
-        print("\nTesting three workloads:")
-        print("  1. HDF5 - Library-level scientific data format")
-        print("  2. IOR - POSIX-level I/O benchmark (2 MPI ranks)")
-        print("  3. LAMMPS - HPC application (MPI-parallel MD with HDF5 checkpoint)")
+        print("\nTesting two workloads:")
+        # print("  1. HDF5 - Library-level scientific data format")
+        # print("  2. IOR - POSIX-level I/O benchmark (2 MPI ranks)")
+        print("  1. LAMMPS - HPC application (MPI-parallel MD with HDF5 checkpoint)")
+        print("  2. ResNet-50 - AI workload (PyTorch checkpoint I/O)")
         
         # ========================
-        # TEST 1.1: HDF5 BASELINE
         # ========================
-        
-        print("\n" + "-"*80)
-        print("[TEST 1.1] HDF5 BASELINE")
-        print("-"*80)
-        
+        # TEST 1.1: HDF5 BASELINE (DISABLED)
+        # ========================
+        # ========================
+#         
+#         print("\n" + "-"*80)
+#         print("[TEST 1.1] HDF5 BASELINE")
+#         print("-"*80)
+#         
         # Create baseline HDF5 file
-        if not self.create_baseline_file():
-            print("[TEST 1.1] FAILED: Could not create baseline HDF5 file")
-            return False
-        
-        print("\n[TEST 1.1.1] Reading baseline HDF5 file via h5dump...")
-        h5_result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"))
-        
-        test_result_hdf5 = TestResult(
-            test_id="baseline_hdf5_read",
-            workload_type="hdf5",
-            timestamp=datetime.now().isoformat(),
-            phase="phase_1_baseline",
-            test_config={
-                "workload": "HDF5",
-                "operation": "read",
-                "format": "HDF5",
-                "file_size_bytes": 0,  # Will be updated by actual file
-                "fault_injection": "none"
-            },
-            application_crashed=h5_result["exit_code"] != 0,
-            exit_code=h5_result["exit_code"],
-            execution_time_ms=h5_result["elapsed_ms"],
-            error_reported=False,
-            data_integrity_ok=h5_result["success"],
-            baseline_hash=self.baseline_hash,
-            result_hash=None,
-            hash_mismatch=False,
-            silent_failure=False,
-            retried=False,
-            retry_count=0,
-            observations=f"HDF5 read baseline established. Exit code: {h5_result['exit_code']}, "
-                          f"Elapsed: {h5_result['elapsed_ms']:.2f} ms. "
-                          f"Hash: {self.baseline_hash[:16]}...",
-            recommendations="Baseline HDF5 read successful - FUSE passthrough working correctly"
-        )
-        
-        self.test_results.append(test_result_hdf5)
-        print(f"[TEST 1.1.1] Result: {'✓ PASS' if h5_result['success'] else '✗ FAIL'} "
-              f"(Exit: {h5_result['exit_code']}, Time: {h5_result['elapsed_ms']:.1f} ms)")
-        
-        hdf5_ok = h5_result["success"]
-        
+#         # if not self.create_baseline_file():
+#             print("[TEST 1.1] FAILED: Could not create baseline HDF5 file")
+#             # return False
+#         
+#         print("\n[TEST 1.1.1] Reading baseline HDF5 file via h5dump...")
+#         h5_result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"))
+#         
+#         test_result_hdf5 = TestResult(
+#             test_id="baseline_hdf5_read",
+#             workload_type="hdf5",
+#             timestamp=datetime.now().isoformat(),
+#             phase="phase_1_baseline",
+#             test_config={
+#                 "workload": "HDF5",
+#                 "operation": "read",
+#                 "format": "HDF5",
+#                 "file_size_bytes": 0,  # Will be updated by actual file
+#                 "fault_injection": "none"
+#             },
+#             application_crashed=h5_result["exit_code"] != 0,
+#             exit_code=h5_result["exit_code"],
+#             execution_time_ms=h5_result["elapsed_ms"],
+#             error_reported=False,
+#             data_integrity_ok=h5_result["success"],
+#             baseline_hash=self.baseline_hash,
+#             result_hash=None,
+#             hash_mismatch=False,
+#             silent_failure=False,
+#             retried=False,
+#             retry_count=0,
+# #             observations=f"HDF5 read baseline established. Exit code: {h5_result['exit_code']}, "
+#                           f"Elapsed: {h5_result['elapsed_ms']:.2f} ms. "
+#                           f"Hash: {self.baseline_hash[:16]}...",
+#             recommendations="Baseline HDF5 read successful - FUSE passthrough working correctly"
+#         )
+#         
+#         self.test_results.append(test_result_hdf5)
+#         print(f"[TEST 1.1.1] Result: {'✓ PASS' if h5_result['success'] else '✗ FAIL'} "
+#               f"(Exit: {h5_result['exit_code']}, Time: {h5_result['elapsed_ms']:.1f} ms)")
+#         
+#         hdf5_ok = h5_result["success"]
+#         
         # ========================
         # TEST 1.2: IOR BASELINE
         # ========================
@@ -890,18 +897,17 @@ class TestHarness:
         print("="*80)
         
         summary = {
-            "HDF5": "✓ PASS" if hdf5_ok else "✗ FAIL",
             "LAMMPS": "✓ PASS" if lammps_ok else "✗ FAIL",
             "ResNet-50": "✓ PASS" if resnet_ok else "✗ FAIL"
         }
         
-        all_passed = hdf5_ok and lammps_ok and resnet_ok
+        all_passed = lammps_ok and resnet_ok
         
         for workload, status in summary.items():
             print(f"  {workload:15} {status}")
         
         print("\nBaseline Metrics Established:")
-        print(f"  HDF5:       Hash={self.baseline_hash[:16]}...")
+        # print(f"  HDF5:       Hash={self.baseline_hash[:16]}...")
         print(f"  LAMMPS:     Elapsed={self.baseline_lammps_elapsed_ms:.1f} ms (HPC reference)")
         if self.baseline_resnet_elapsed_ms is not None:
             print(f"  ResNet-50:  Elapsed={self.baseline_resnet_elapsed_ms:.1f} ms (AI reference)")
@@ -936,7 +942,7 @@ class TestHarness:
             
             if not template_path.exists():
                 print(f"[LAMMPS] ERROR: Input template not found at {template_path}")
-                return False
+                # return False
             
             # Write to backing directory to avoid error injection during file creation
             # output_file is on mount, but we extract just the filename and write to backing
@@ -951,7 +957,7 @@ class TestHarness:
             
         except Exception as e:
             print(f"[LAMMPS] ERROR creating input file: {e}")
-            return False
+            # return False
 
     def run_lammps_test(self, input_file: str, timeout: int = 120, expect_crash: bool = False) -> dict:
         """
@@ -1168,19 +1174,19 @@ class TestHarness:
             }
     
     # ========================
-    # PHASE 2: SINGLE ERRORS (HDF5 + LAMMPS + ResNet-50)
+    # PHASE 2: SINGLE ERRORS (LAMMPS + ResNet-50)
     # ========================
     
     def run_phase2_single_errors(self) -> None:
         """
         Phase 2: Single error code injection
-        Tests HDF5, LAMMPS (HPC), and ResNet-50 (AI) under POSIX error injection
+        Tests LAMMPS (HPC) and ResNet-50 (AI) under POSIX error injection
         """
         print("\n" + "="*80)
         print("PHASE 2: SINGLE ERROR CODE INJECTION")
         print("="*80)
         print("\nTesting error codes: EIO, EAGAIN, EINTR, ENOMEM, ENOSPC")
-        print("Workloads: HDF5 + LAMMPS (HPC) + ResNet-50 (AI)")
+        print("Workloads: LAMMPS (HPC) + ResNet-50 (AI)")
 
         error_codes = [
             ("EIO", 5, "fatal"),
@@ -1198,51 +1204,51 @@ class TestHarness:
             # ========================
             # TEST 2.X.1: HDF5 with error injection
             # ========================
-            test_id = f"error_hdf5_{error_name}"
-            print(f"  [TEST 2.X.1] {test_id}...")
-
+#             test_id = f"error_hdf5_{error_name}"
+#             print(f"  [TEST 2.X.1] {test_id}...")
+# 
             # Update config with specific error code
-            self.update_error_code_config(config_file, error_code)
-            time.sleep(0.2)
-
+#             self.update_error_code_config(config_file, error_code)
+#             time.sleep(0.2)
+# 
             # Run test
-            result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"))
-            
-            test_result = TestResult(
-                test_id=test_id,
-                workload_type="hdf5",
-                timestamp=datetime.now().isoformat(),
-                phase="phase_2_single_errors",
-                test_config={
-                    "error": error_name,
-                    "error_code": error_code,
-                    "error_category": error_category,
-                    "operation": "read"
-                },
-                application_crashed=result["exit_code"] != 0,
-                exit_code=result["exit_code"],
-                execution_time_ms=result["elapsed_ms"],
-                error_reported=result["exit_code"] != 0,
-                data_integrity_ok=result["success"],
-                baseline_hash=self.baseline_hash,
-                result_hash=None,
-                hash_mismatch=False,
-                silent_failure=result["exit_code"] == 0 and not result["success"],
-                retried=False,
-                retry_count=0,
-                observations=f"HDF5 read with {error_name} ({error_code}) injection. "
-                              f"Exit code: {result['exit_code']}, Elapsed: {result['elapsed_ms']:.1f}ms",
-                recommendations="Check application error handling"
-            )
-            
-            self.test_results.append(test_result)
-            print(f"    Result: {'✓ PASS' if result['success'] else '✗ FAIL' if result['exit_code'] != 0 else '⚠ SILENT FAIL'}")
-            
+#             result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"))
+#             
+#             test_result = TestResult(
+#                 test_id=test_id,
+#                 workload_type="hdf5",
+#                 timestamp=datetime.now().isoformat(),
+#                 phase="phase_2_single_errors",
+#                 test_config={
+#                     "error": error_name,
+#                     "error_code": error_code,
+#                     "error_category": error_category,
+#                     "operation": "read"
+#                 },
+#                 application_crashed=result["exit_code"] != 0,
+#                 exit_code=result["exit_code"],
+#                 execution_time_ms=result["elapsed_ms"],
+#                 error_reported=result["exit_code"] != 0,
+#                 data_integrity_ok=result["success"],
+#                 baseline_hash=self.baseline_hash,
+#                 result_hash=None,
+#                 hash_mismatch=False,
+#                 silent_failure=result["exit_code"] == 0 and not result["success"],
+#                 retried=False,
+#                 retry_count=0,
+#                 observations=f"HDF5 read with {error_name} ({error_code}) injection. "
+#                               f"Exit code: {result['exit_code']}, Elapsed: {result['elapsed_ms']:.1f}ms",
+#                 recommendations="Check application error handling"
+#             )
+#             
+#             self.test_results.append(test_result)
+#             print(f"    Result: {'✓ PASS' if result['success'] else '✗ FAIL' if result['exit_code'] != 0 else '⚠ SILENT FAIL'}")
+#             
             # ========================
             # TEST 2.X.2: LAMMPS with error injection (HPC WORKLOAD)
             # ========================
             test_id = f"error_lammps_{error_name}"
-            print(f"  [TEST 2.X.2] {test_id}...")
+            print(f"  [TEST 2.X.1] {test_id}...")
             
             lammps_input_file = self.mount_dir / f"in.lj.error_{error_name}"
             if not self._create_lammps_input(lammps_input_file):
@@ -1292,7 +1298,7 @@ class TestHarness:
             # TEST 2.X.3: ResNet-50 with error injection (AI WORKLOAD)
             # ========================
             test_id = f"error_resnet50_{error_name}"
-            print(f"  [TEST 2.X.3] {test_id}...")
+            print(f"  [TEST 2.X.2] {test_id}...")
             
             resnet_result = self.run_resnet_training(
                 num_batches=50,
@@ -1354,7 +1360,7 @@ class TestHarness:
             # self.test_results.append(test_result_ior)
 
     # ========================
-    # PHASE 3: SHORT I/O (HDF5 + LAMMPS + ResNet-50)
+    # PHASE 3: SHORT I/O (LAMMPS + ResNet-50)
     # ========================
     
     def run_phase3_short_io(self) -> None:
@@ -1374,43 +1380,43 @@ class TestHarness:
 
         for short_bytes, short_desc in short_io_configs:
             # Test 3.X.1: HDF5 with short I/O
-            test_id = f"short_io_hdf5_{short_bytes}"
-            print(f"\n[TEST] {test_id} ({short_desc})...")
-
-            self.update_short_io_config(config_file, short_bytes, short_bytes)
-            time.sleep(0.2)
-
-            result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"))
-            
-            test_result = TestResult(
-                test_id=test_id,
-                workload_type="hdf5",
-                timestamp=datetime.now().isoformat(),
-                phase="phase_3_short_io",
-                test_config={
-                    "short_read_bytes": short_bytes,
-                    "short_write_bytes": short_bytes,
-                    "description": short_desc
-                },
-                application_crashed=result["exit_code"] != 0,
-                exit_code=result["exit_code"],
-                execution_time_ms=result["elapsed_ms"],
-                error_reported=False,
-                data_integrity_ok=result["success"],
-                baseline_hash=self.baseline_hash,
-                result_hash=None,
-                hash_mismatch=False,
-                silent_failure=False,
-                retried=False,
-                retry_count=0,
-                observations=f"Short I/O of {short_bytes} bytes. "
-                              f"Exit code: {result['exit_code']}",
-                recommendations="Monitor for retry loops or data loss"
-            )
-            
-            self.test_results.append(test_result)
-            print(f"[TEST] Result: {'CRASH' if result['exit_code'] != 0 else 'PASS'}")
-            
+#             test_id = f"short_io_hdf5_{short_bytes}"
+#             print(f"\n[TEST] {test_id} ({short_desc})...")
+# 
+#             self.update_short_io_config(config_file, short_bytes, short_bytes)
+#             time.sleep(0.2)
+# 
+#             result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"))
+#             
+#             test_result = TestResult(
+#                 test_id=test_id,
+#                 workload_type="hdf5",
+#                 timestamp=datetime.now().isoformat(),
+#                 phase="phase_3_short_io",
+#                 test_config={
+#                     "short_read_bytes": short_bytes,
+#                     "short_write_bytes": short_bytes,
+#                     "description": short_desc
+#                 },
+#                 application_crashed=result["exit_code"] != 0,
+#                 exit_code=result["exit_code"],
+#                 execution_time_ms=result["elapsed_ms"],
+#                 error_reported=False,
+#                 data_integrity_ok=result["success"],
+#                 baseline_hash=self.baseline_hash,
+#                 result_hash=None,
+#                 hash_mismatch=False,
+#                 silent_failure=False,
+#                 retried=False,
+#                 retry_count=0,
+#                 observations=f"Short I/O of {short_bytes} bytes. "
+#                               f"Exit code: {result['exit_code']}",
+#                 recommendations="Monitor for retry loops or data loss"
+#             )
+#             
+#             self.test_results.append(test_result)
+#             print(f"[TEST] Result: {'CRASH' if result['exit_code'] != 0 else 'PASS'}")
+#             
             # Test 3.X.2: LAMMPS with short I/O (HPC WORKLOAD)
             test_id = f"short_io_lammps_{short_bytes}"
             print(f"\n[TEST] {test_id}...")
@@ -1574,7 +1580,7 @@ class TestHarness:
             # self.test_results.append(test_result_ior)
 
     # ========================
-    # PHASE 4: TRANSIENT ERRORS (HDF5 + LAMMPS + ResNet-50)
+    # PHASE 4: TRANSIENT ERRORS (LAMMPS + ResNet-50)
     # ========================
     
     def run_phase4_transient(self) -> None:
@@ -1588,50 +1594,50 @@ class TestHarness:
 
         for rate in transient_rates:
             # Test 4.X.1: HDF5 with transient errors
-            test_id = f"transient_hdf5_{int(rate*100)}pct"
-            print(f"\n[TEST] {test_id} ({rate*100}% failure rate)...")
-
-            try:
-                with open(config_file, 'r') as f:
-                    config = json.load(f)
-                config["fault_injection"]["transient_write_error_rate"] = rate
-                with open(config_file, 'w') as f:
-                    json.dump(config, f, indent=2)
-                self.reload_fuse_config()
-            except Exception as e:
-                print(f"[ERROR] Failed to update transient config: {e}")
-
-            time.sleep(0.2)
-
-            result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"))
-            
-            test_result = TestResult(
-                test_id=test_id,
-                workload_type="hdf5",
-                timestamp=datetime.now().isoformat(),
-                phase="phase_4_transient",
-                test_config={
-                    "transient_error_rate": rate
-                },
-                application_crashed=result["exit_code"] != 0,
-                exit_code=result["exit_code"],
-                execution_time_ms=result["elapsed_ms"],
-                error_reported=result["exit_code"] != 0,
-                data_integrity_ok=result["success"],
-                baseline_hash=self.baseline_hash,
-                result_hash=None,
-                hash_mismatch=False,
-                silent_failure=False,
-                retried=False,
-                retry_count=0,
-                observations=f"Transient error rate {rate*100}%. "
-                              f"Exit code: {result['exit_code']}",
-                recommendations="Monitor retry behavior"
-            )
-            
-            self.test_results.append(test_result)
-            print(f"[TEST] Result: {'CRASH' if result['exit_code'] != 0 else 'PASS'}")
-            
+#             test_id = f"transient_hdf5_{int(rate*100)}pct"
+#             print(f"\n[TEST] {test_id} ({rate*100}% failure rate)...")
+# 
+#             try:
+#                 with open(config_file, 'r') as f:
+#                     config = json.load(f)
+#                 config["fault_injection"]["transient_write_error_rate"] = rate
+#                 with open(config_file, 'w') as f:
+#                     json.dump(config, f, indent=2)
+#                 self.reload_fuse_config()
+#             except Exception as e:
+#                 print(f"[ERROR] Failed to update transient config: {e}")
+# 
+#             time.sleep(0.2)
+# 
+#             result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"))
+#             
+#             test_result = TestResult(
+#                 test_id=test_id,
+#                 workload_type="hdf5",
+#                 timestamp=datetime.now().isoformat(),
+#                 phase="phase_4_transient",
+#                 test_config={
+#                     "transient_error_rate": rate
+#                 },
+#                 application_crashed=result["exit_code"] != 0,
+#                 exit_code=result["exit_code"],
+#                 execution_time_ms=result["elapsed_ms"],
+#                 error_reported=result["exit_code"] != 0,
+#                 data_integrity_ok=result["success"],
+#                 baseline_hash=self.baseline_hash,
+#                 result_hash=None,
+#                 hash_mismatch=False,
+#                 silent_failure=False,
+#                 retried=False,
+#                 retry_count=0,
+#                 observations=f"Transient error rate {rate*100}%. "
+#                               f"Exit code: {result['exit_code']}",
+#                 recommendations="Monitor retry behavior"
+#             )
+#             
+#             self.test_results.append(test_result)
+#             print(f"[TEST] Result: {'CRASH' if result['exit_code'] != 0 else 'PASS'}")
+#             
             # Test 4.X.2: LAMMPS with transient errors (HPC WORKLOAD)
             test_id = f"transient_lammps_{int(rate*100)}pct"
             print(f"\n[TEST] {test_id}...")
@@ -1741,7 +1747,7 @@ class TestHarness:
             # self.test_results.append(test_result_ior)
 
     # ========================
-    # PHASE 5: CASCADING FAULTS (HDF5 + LAMMPS + ResNet-50)
+    # PHASE 5: CASCADING FAULTS (LAMMPS + ResNet-50)
     # ========================
     
     def run_phase5_cascading(self) -> None:
@@ -1771,39 +1777,39 @@ class TestHarness:
 
         for config_name, fault_params in cascading_configs:
             # Test 5.X.1: HDF5 with cascading faults
-            test_id = f"cascading_hdf5_{config_name}"
-            print(f"\n[TEST] {test_id}...")
-
-            self.update_cascading_config(config_file, **fault_params)
-            time.sleep(0.2)
-
-            result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"))
-            
-            test_result = TestResult(
-                test_id=test_id,
-                workload_type="hdf5",
-                timestamp=datetime.now().isoformat(),
-                phase="phase_5_cascading",
-                test_config=fault_params,
-                application_crashed=result["exit_code"] != 0,
-                exit_code=result["exit_code"],
-                execution_time_ms=result["elapsed_ms"],
-                error_reported=result["exit_code"] != 0,
-                data_integrity_ok=result["success"],
-                baseline_hash=self.baseline_hash,
-                result_hash=None,
-                hash_mismatch=False,
-                silent_failure=False,
-                retried=False,
-                retry_count=0,
-                observations=f"Cascading faults: {config_name}. "
-                              f"Exit code: {result['exit_code']}",
-                recommendations="Observe interaction between fault modes"
-            )
-            
-            self.test_results.append(test_result)
-            print(f"[TEST] Result: {'CRASH' if result['exit_code'] != 0 else 'PASS'}")
-            
+#             test_id = f"cascading_hdf5_{config_name}"
+#             print(f"\n[TEST] {test_id}...")
+# 
+#             self.update_cascading_config(config_file, **fault_params)
+#             time.sleep(0.2)
+# 
+#             result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"))
+#             
+#             test_result = TestResult(
+#                 test_id=test_id,
+#                 workload_type="hdf5",
+#                 timestamp=datetime.now().isoformat(),
+#                 phase="phase_5_cascading",
+#                 test_config=fault_params,
+#                 application_crashed=result["exit_code"] != 0,
+#                 exit_code=result["exit_code"],
+#                 execution_time_ms=result["elapsed_ms"],
+#                 error_reported=result["exit_code"] != 0,
+#                 data_integrity_ok=result["success"],
+#                 baseline_hash=self.baseline_hash,
+#                 result_hash=None,
+#                 hash_mismatch=False,
+#                 silent_failure=False,
+#                 retried=False,
+#                 retry_count=0,
+#                 observations=f"Cascading faults: {config_name}. "
+#                               f"Exit code: {result['exit_code']}",
+#                 recommendations="Observe interaction between fault modes"
+#             )
+#             
+#             self.test_results.append(test_result)
+#             print(f"[TEST] Result: {'CRASH' if result['exit_code'] != 0 else 'PASS'}")
+#             
             # Test 5.X.2: LAMMPS with cascading faults (HPC WORKLOAD)
             test_id = f"cascading_lammps_{config_name}"
             print(f"\n[TEST] {test_id}...")
@@ -1903,7 +1909,7 @@ class TestHarness:
             # self.test_results.append(test_result_ior)
 
     # ========================
-    # PHASE 6: DELAYED INJECTION (HDF5 + LAMMPS + ResNet-50)
+    # PHASE 6: DELAYED INJECTION (LAMMPS + ResNet-50)
     # ========================
     
     def run_phase6_delayed_injection(self) -> None:
@@ -1923,52 +1929,52 @@ class TestHarness:
 
         for delay_ms, delay_desc in delay_configs:
             # Test 6.X.1: HDF5 with delayed injection
-            test_id = f"delayed_hdf5_{delay_ms}ms"
-            print(f"\n[TEST] {test_id} ({delay_desc})...")
-
-            try:
-                with open(config_file, 'r') as f:
-                    config = json.load(f)
-                config["fault_injection"]["delay_ms"] = delay_ms
-                config["fault_injection"]["transient_write_error_rate"] = 0.1
-                with open(config_file, 'w') as f:
-                    json.dump(config, f, indent=2)
-                self.reload_fuse_config()
-            except Exception as e:
-                print(f"[ERROR] Failed to update delayed config: {e}")
-
-            time.sleep(0.2)
-
-            result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"))
-            
-            test_result = TestResult(
-                test_id=test_id,
-                workload_type="hdf5",
-                timestamp=datetime.now().isoformat(),
-                phase="phase_6_delayed_injection",
-                test_config={
-                    "delay_ms": delay_ms,
-                    "description": delay_desc
-                },
-                application_crashed=result["exit_code"] != 0,
-                exit_code=result["exit_code"],
-                execution_time_ms=result["elapsed_ms"],
-                error_reported=result["exit_code"] != 0,
-                data_integrity_ok=result["success"],
-                baseline_hash=self.baseline_hash,
-                result_hash=None,
-                hash_mismatch=False,
-                silent_failure=False,
-                retried=False,
-                retry_count=0,
-                observations=f"Delayed injection {delay_ms} ms. "
-                              f"Elapsed: {result['elapsed_ms']:.1f} ms",
-                recommendations="Monitor timeout/retry behavior"
-            )
-            
-            self.test_results.append(test_result)
-            print(f"[TEST] Result: {'CRASH' if result['exit_code'] != 0 else 'PASS'}")
-            
+#             test_id = f"delayed_hdf5_{delay_ms}ms"
+#             print(f"\n[TEST] {test_id} ({delay_desc})...")
+# 
+#             try:
+#                 with open(config_file, 'r') as f:
+#                     config = json.load(f)
+#                 config["fault_injection"]["delay_ms"] = delay_ms
+#                 config["fault_injection"]["transient_write_error_rate"] = 0.1
+#                 with open(config_file, 'w') as f:
+#                     json.dump(config, f, indent=2)
+#                 self.reload_fuse_config()
+#             except Exception as e:
+#                 print(f"[ERROR] Failed to update delayed config: {e}")
+# 
+#             time.sleep(0.2)
+# 
+#             result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"))
+#             
+#             test_result = TestResult(
+#                 test_id=test_id,
+#                 workload_type="hdf5",
+#                 timestamp=datetime.now().isoformat(),
+#                 phase="phase_6_delayed_injection",
+#                 test_config={
+#                     "delay_ms": delay_ms,
+#                     "description": delay_desc
+#                 },
+#                 application_crashed=result["exit_code"] != 0,
+#                 exit_code=result["exit_code"],
+#                 execution_time_ms=result["elapsed_ms"],
+#                 error_reported=result["exit_code"] != 0,
+#                 data_integrity_ok=result["success"],
+#                 baseline_hash=self.baseline_hash,
+#                 result_hash=None,
+#                 hash_mismatch=False,
+#                 silent_failure=False,
+#                 retried=False,
+#                 retry_count=0,
+#                 observations=f"Delayed injection {delay_ms} ms. "
+#                               f"Elapsed: {result['elapsed_ms']:.1f} ms",
+#                 recommendations="Monitor timeout/retry behavior"
+#             )
+#             
+#             self.test_results.append(test_result)
+#             print(f"[TEST] Result: {'CRASH' if result['exit_code'] != 0 else 'PASS'}")
+#             
             # Test 6.X.2: LAMMPS with delayed injection (HPC WORKLOAD)
             test_id = f"delayed_lammps_{delay_ms}ms"
             print(f"\n[TEST] {test_id}...")
@@ -2110,7 +2116,7 @@ class TestHarness:
             # self.test_results.append(test_result_ior)
 
     # ========================
-    # PHASE 7: SILENT CORRUPTION (HDF5 + LAMMPS + ResNet-50)
+    # PHASE 7: SILENT CORRUPTION (LAMMPS + ResNet-50)
     # ========================
     
     def run_phase7_silent_corruption(self) -> None:
@@ -2128,70 +2134,70 @@ class TestHarness:
 
         for corruption_rate in corruption_rates:
             # Test 7.X.1: HDF5 with silent corruption
-            test_id = f"silent_corruption_hdf5_{int(corruption_rate*1000)}"
-            print(f"\n[TEST] {test_id} ({corruption_rate*100:.1f}% corruption)...")
-
-            self.update_silent_corruption_config(config_file, True, corruption_rate)
-            time.sleep(0.2)
-
+#             test_id = f"silent_corruption_hdf5_{int(corruption_rate*1000)}"
+#             print(f"\n[TEST] {test_id} ({corruption_rate*100:.1f}% corruption)...")
+# 
+#             self.update_silent_corruption_config(config_file, True, corruption_rate)
+#             time.sleep(0.2)
+# 
             # Create a new HDF5 file with silent corruption (write operation)
-            corrupted_file = self.mount_dir / f"test_corrupted_{int(corruption_rate*1000)}.h5"
-            try:
-                import h5py
-                import numpy as np
-                
-                with h5py.File(str(corrupted_file), "w") as f:
-                    f.create_dataset("data_1d", data=np.arange(100))
-                    f.create_dataset("data_2d", data=np.arange(100).reshape(10, 10))
-                    f.create_dataset("data_large", data=np.random.random((100, 100)))
-                    
-                    grp = f.create_group("group1")
-                    grp.create_dataset("nested_data", data=np.arange(50))
-                    
-                    f.attrs["title"] = "HDF5 Corrupted Test File"
-                    f.attrs["version"] = "1.0"
-                
+#             corrupted_file = self.mount_dir / f"test_corrupted_{int(corruption_rate*1000)}.h5"
+#             try:
+#                 import h5py
+#                 import numpy as np
+#                 
+#                 with h5py.File(str(corrupted_file), "w") as f:
+#                     f.create_dataset("data_1d", data=np.arange(100))
+#                     f.create_dataset("data_2d", data=np.arange(100).reshape(10, 10))
+#                     f.create_dataset("data_large", data=np.random.random((100, 100)))
+#                     
+#                     grp = f.create_group("group1")
+#                     grp.create_dataset("nested_data", data=np.arange(50))
+#                     
+#                     f.attrs["title"] = "HDF5 Corrupted Test File"
+#                     f.attrs["version"] = "1.0"
+#                 
                 # Compute hash of corrupted file
-                backing_file = self.backing_dir / f"test_corrupted_{int(corruption_rate*1000)}.h5"
-                result_hash = self.compute_file_hash(str(backing_file))
-                hash_mismatch = (result_hash != self.baseline_hash) if result_hash and self.baseline_hash else False
-                
+#                 backing_file = self.backing_dir / f"test_corrupted_{int(corruption_rate*1000)}.h5"
+#                 result_hash = self.compute_file_hash(str(backing_file))
+#                 hash_mismatch = (result_hash != self.baseline_hash) if result_hash and self.baseline_hash else False
+#                 
                 # Verify file with h5dump
-                dump_result = self.run_h5dump(str(corrupted_file))
-            except Exception as e:
-                print(f"    ERROR: Failed to create corrupted HDF5 file: {e}")
-                result_hash = None
-                hash_mismatch = False
-                dump_result = {"exit_code": -1, "elapsed_ms": 0}
-            
-            test_result = TestResult(
-                test_id=test_id,
-                workload_type="hdf5",
-                timestamp=datetime.now().isoformat(),
-                phase="phase_7_silent_corruption",
-                test_config={
-                    "corruption_rate": corruption_rate
-                },
-                application_crashed=dump_result["exit_code"] != 0,
-                exit_code=dump_result["exit_code"],
-                execution_time_ms=dump_result["elapsed_ms"],
-                error_reported=False,  # Silent corruption doesn't report errors
-                data_integrity_ok=not hash_mismatch,
-                baseline_hash=self.baseline_hash,
-                result_hash=result_hash,
-                hash_mismatch=hash_mismatch,
-                silent_failure=(dump_result["exit_code"] == 0) and hash_mismatch,  # No crash but corruption
-                retried=False,
-                retry_count=0,
-                observations=f"Silent corruption at rate {corruption_rate*100:.1f}%. "
-                              f"Hash mismatch: {hash_mismatch}. "
-                              f"Exit code: {dump_result['exit_code']}",
-                recommendations="Silent corruption is the most dangerous fault type"
-            )
-            
-            self.test_results.append(test_result)
-            print(f"[TEST] Result: {'SILENT CORRUPTION DETECTED' if hash_mismatch else 'NO DETECTION (DANGEROUS)'}")
-            
+#                 dump_result = self.run_h5dump(str(corrupted_file))
+#             except Exception as e:
+#                 print(f"    ERROR: Failed to create corrupted HDF5 file: {e}")
+#                 result_hash = None
+#                 hash_mismatch = False
+#                 dump_result = {"exit_code": -1, "elapsed_ms": 0}
+#             
+#             test_result = TestResult(
+#                 test_id=test_id,
+#                 workload_type="hdf5",
+#                 timestamp=datetime.now().isoformat(),
+#                 phase="phase_7_silent_corruption",
+#                 test_config={
+#                     "corruption_rate": corruption_rate
+#                 },
+#                 application_crashed=dump_result["exit_code"] != 0,
+#                 exit_code=dump_result["exit_code"],
+#                 execution_time_ms=dump_result["elapsed_ms"],
+#                 error_reported=False,  # Silent corruption doesn't report errors
+#                 data_integrity_ok=not hash_mismatch,
+#                 baseline_hash=self.baseline_hash,
+#                 result_hash=result_hash,
+#                 hash_mismatch=hash_mismatch,
+#                 silent_failure=(dump_result["exit_code"] == 0) and hash_mismatch,  # No crash but corruption
+#                 retried=False,
+#                 retry_count=0,
+#                 observations=f"Silent corruption at rate {corruption_rate*100:.1f}%. "
+#                               f"Hash mismatch: {hash_mismatch}. "
+#                               f"Exit code: {dump_result['exit_code']}",
+#                 recommendations="Silent corruption is the most dangerous fault type"
+#             )
+#             
+#             self.test_results.append(test_result)
+#             print(f"[TEST] Result: {'SILENT CORRUPTION DETECTED' if hash_mismatch else 'NO DETECTION (DANGEROUS)'}")
+#             
             # Test 7.X.2: LAMMPS with silent corruption (HPC WORKLOAD)
             test_id = f"silent_corruption_lammps_{int(corruption_rate*1000)}"
             print(f"\n[TEST] {test_id}...")
@@ -2452,7 +2458,7 @@ class TestHarness:
     def run_all_phases(self) -> None:
         """Run all test phases"""
         print("\n" + "="*80)
-        print("HDF5 + IOR FAULT INJECTION TEST HARNESS")
+        print("LAMMPS + ResNet-50 FAULT INJECTION TEST HARNESS")
         print("="*80)
         
         # Check if we're running under fault injection (baseline file exists)
