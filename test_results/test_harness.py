@@ -1199,7 +1199,14 @@ class TestHarness:
         config_file = self.config_dir / "config" / "args_errors.json"
 
         for error_name, error_code, error_category in error_codes:
-            print(f"\n[Phase 2] Testing {error_name} (code {error_code}, {error_category})...")
+            print(f"\\n[Phase 2] Testing {error_name} (code {error_code}, {error_category})...")
+            
+            # Update config with specific error code
+            try:
+                self.update_error_code_config(config_file, error_code)
+                time.sleep(0.2)
+            except Exception as e:
+                print(f"[ERROR] Failed to update error code config: {e}")
             
             # ========================
             # TEST 2.X.1: HDF5 with error injection
@@ -1421,6 +1428,12 @@ class TestHarness:
             test_id = f"short_io_lammps_{short_bytes}"
             print(f"\n[TEST] {test_id}...")
             
+            try:
+                self.update_short_io_config(config_file, short_bytes, short_bytes)
+                time.sleep(0.2)
+            except Exception as e:
+                print(f"[ERROR] Failed to update short I/O config: {e}")
+
             lammps_input_file = self.mount_dir / f"in.lj.short_{short_bytes}"
             if not self._create_lammps_input(lammps_input_file):
                 print(f"    WARNING: Could not create LAMMPS input file, skipping")
@@ -1465,6 +1478,12 @@ class TestHarness:
 # Test 3.X.3: ResNet-50 with short I/O (AI WORKLOAD)
             test_id = f"short_io_resnet50_{short_bytes}"
             print(f"\\n[TEST] {test_id}...")
+            
+            try:
+                self.update_short_io_config(config_file, short_bytes, short_bytes)
+                time.sleep(0.2)
+            except Exception as e:
+                print(f"[ERROR] Failed to update short I/O config: {e}")
             
             resnet_result = self.run_resnet_training(
                 num_batches=50,
@@ -1978,6 +1997,18 @@ class TestHarness:
             # Test 6.X.2: LAMMPS with delayed injection (HPC WORKLOAD)
             test_id = f"delayed_lammps_{delay_ms}ms"
             print(f"\n[TEST] {test_id}...")
+            try:
+                with open(config_file, 'r') as f:
+                    config = json.load(f)
+                    config["fault_injection"]["delay_ms"] = delay_ms
+                    config["fault_injection"]["fail_rate"] = 0
+                    config["fault_injection"]["transient_write_error_rate"] = 0.0
+                with open(config_file, 'w') as f:
+                    json.dump(config, f, indent=2)
+                self.reload_fuse_config()
+            except Exception as e:
+                print(f"[ERROR] Failed to update delayed config: {e}")
+            time.sleep(0.2)
             
             lammps_input_file = self.mount_dir / f"in.lj.delayed_{delay_ms}"
             if not self._create_lammps_input(lammps_input_file):
@@ -2019,10 +2050,22 @@ class TestHarness:
                 self.test_results.append(test_result_lammps)
                 print(f"[TEST] Result: {'CRASH' if lammps_result['exit_code'] != 0 else 'PASS'}")
             
-# Test 6.X.3: ResNet-50 with delayed injection (AI WORKLOAD)
+            # Test 6.X.3: ResNet-50 with delayed injection (AI WORKLOAD)
             test_id = f"delayed_resnet50_{delay_ms}ms"
-            print(f"\\n[TEST] {test_id}...")
-            
+            print(f"\n[TEST] {test_id}...")
+            try:
+                with open(config_file, 'r') as f:
+                    config = json.load(f)
+                    config["fault_injection"]["delay_ms"] = delay_ms
+                    config["fault_injection"]["fail_rate"] = 0
+                    config["fault_injection"]["transient_write_error_rate"] = 0.0
+                with open(config_file, 'w') as f:
+                    json.dump(config, f, indent=2)
+                self.reload_fuse_config()
+            except Exception as e:
+                print(f"[ERROR] Failed to update delayed config: {e}")
+            time.sleep(0.2)
+
             resnet_result = self.run_resnet_training(
                 num_batches=50,
                 batch_size=128,
