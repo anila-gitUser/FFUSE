@@ -1,6 +1,7 @@
 """
 Graph 2: Overall Resilience Metrics - LAMMPS vs ResNet-50
 Three metrics side-by-side: Crash Rate, Silent Failure, Data Integrity
+Reads data from /home/anila/test_results folder
 """
 
 import matplotlib
@@ -8,20 +9,32 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 import numpy as np
+from data_loader import (
+    load_test_results, get_overall_crash_rate, 
+    get_silent_failure_rate, get_data_integrity_rate
+)
 
-C_LAMMPS  = "#2392b7"
-C_RESNET  = "#767879"
-C_BG      = "#ffffff"
-C_GRID    = "#a7d0de"
-C_TEXT    = "#014156"
-C_BORDER  = "#014156"
-C_WIN     = "#44a3c2"   # accent for "winner" annotation
+C_LAMMPS  = "#CECBF6"   # light purple (LAMMPS/HPC)
+C_RESNET  = "#F7C1C1"   # light red (ResNet-50/AI)
+C_BG      = "#FEFDFB"   # very light background
+C_GRID    = "#E8E5DC"   # pale gray grid
+C_TEXT    = "#444841"   # dark gray text
+C_BORDER  = "#5F5E5A"   # dark gray border
+C_WIN     = "#534AB7"   # accent (dark purple)
+
+# ── Load data from test results ──────────────────────────────────
+data = load_test_results()
+lammps_crash, resnet_crash = get_overall_crash_rate(data)
+lammps_silent, resnet_silent = get_silent_failure_rate(data)
+lammps_integrity, resnet_integrity = get_data_integrity_rate(data)
 
 metrics       = ["Crash Rate", "Silent\nFailure Rate",
                  "Data Integrity\nRate"]
-lammps_vals   = [65.4, 15.4, 19.2]
-resnet_vals   = [80.8, 15.4,  3.8]
-winner_labels = ["LAMMPS\nwins ↓", "Tie", "LAMMPS\nwins ↑"]
+lammps_vals   = [lammps_crash, lammps_silent, lammps_integrity]
+resnet_vals   = [resnet_crash, resnet_silent, resnet_integrity]
+winner_labels = ["LAMMPS\nwins ↓" if lammps_crash < resnet_crash else "ResNet\nwins ↓",
+                 "Tie" if abs(lammps_silent - resnet_silent) < 1 else ("LAMMPS\nwins ↓" if lammps_silent < resnet_silent else "ResNet\nwins ↓"),
+                 "LAMMPS\nwins ↑" if lammps_integrity > resnet_integrity else "ResNet\nwins ↑"]
 
 x     = np.arange(len(metrics))
 width = 0.32

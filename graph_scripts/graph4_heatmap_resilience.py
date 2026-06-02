@@ -1,7 +1,8 @@
 """
 graph4_heatmap_resilience.py  (REPLACES radar chart)
 Heatmap: crash rate per phase per workload
-LAMMPS=#2392b7  ResNet-50=#767879
+Reads data from /home/anila/test_results folder
+Colors: Light purple (LAMMPS/HPC), Light red (ResNet-50/AI)
 """
 
 import matplotlib
@@ -9,25 +10,29 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
 import numpy as np
+from data_loader import load_test_results, get_crash_rates_by_phase
 
-C_BG     = "#ffffff"
-C_TEXT   = "#014156"
-C_BORDER = "#014156"
+C_BG     = "#FEFDFB"   # very light background
+C_TEXT   = "#444841"   # dark gray text
+C_BORDER = "#5F5E5A"   # dark gray border
 
-# ── Data ────────────────────────────────────────────────────────
+# ── Color scheme for heatmap ────────────────────────────────────────────────
+C_LAMMPS_DATA = "#CECBF6"   # light purple (LAMMPS/HPC)
+C_RESNET_DATA = "#F7C1C1"   # light red (ResNet-50/AI)
+
+# ── Load data from test results ──────────────────────────────────
+data_json = load_test_results()
+phases_keys, lammps_crash, resnet_crash = get_crash_rates_by_phase(data_json)
+
 phases = [
     "Baseline",
     "Short I/O",
     "Cascading",
     "Delayed Inj.",
-    "Error Codes",
+    "Errors",
     "Transient",
     "Silent Corrupt.",
 ]
-
-#                  Base  ShortIO  Casc  Delay  Err  Trans  Silent
-lammps_crash = [   0.0,   25.0,  66.7, 100.0, 100.0, 100.0,   0.0]
-resnet_crash = [   0.0,  100.0, 100.0, 100.0, 100.0, 100.0,   0.0]
 
 # Matrix: rows = workloads, cols = phases
 data = np.array([lammps_crash, resnet_crash])
@@ -116,13 +121,13 @@ ax.tick_params(which='minor', length=0)
 # Short I/O: LAMMPS=25%, ResNet=100%
 rect = plt.Rectangle((0.5, -0.5), 1, 2,
                       fill=False,
-                      edgecolor="#2392b7",
+                      edgecolor=C_BORDER,
                       linewidth=3.0,
                       zorder=5)
 ax.add_patch(rect)
 ax.text(1, 1.62,
         "← Key difference",
-        fontsize=9, color="#2392b7",
+        fontsize=9, color=C_BORDER,
         fontweight='bold', ha='center')
 
 plt.tight_layout()

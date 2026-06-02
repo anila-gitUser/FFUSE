@@ -1,6 +1,31 @@
 """
 LAMMPS vs ResNet-50 Radar Chart - Resilience Profile
 Fixed to show proper spider web visualization
+
+Radar chart is not optimal for comparing overall resilience due to:
+1. Inconsistent Data Methodology:
+
+The radar chart calculates unweighted average of survival rates (each phase counts equally = 53.6% LAMMPS avg)
+Other graphs use weighted overall crash rate (by test count = 53.8% LAMMPS crash)
+These don't align because phases have different numbers of tests
+2. Not Using data_loader Module:
+
+This script directly loads JSON while all other graphs use the data_loader module
+This creates a maintenance inconsistency
+3. Radar Chart May Not Be Optimal:
+
+Half the phases have identical values (0% survival for both workloads):
+Error Codes: both 0%
+Cascading: both 0%
+Transient: both 0%
+Only 2 phases show clear differentiation (Short I/O, Delayed Injection)
+Radar charts work best when most axes show variation
+
+Recommendation:
+1. Refactor to use data_loader for consistency
+2. Consider alternative visualizations (e.g., heatmap, grouped bar chart) that better show differences across all phases
+3. If keeping radar, ensure data is weighted properly and consider adding
+
 """
 
 import matplotlib
@@ -10,13 +35,13 @@ import numpy as np
 import json
 from pathlib import Path
 
-# Color scheme
-C_LAMMPS  = "#2392b7"      # Blue for LAMMPS
-C_RESNET  = "#767879"      # Gray for ResNet-50
-C_BG      = "#ffffff"      # White background
-C_GRID    = "#a7d0de"      # Light blue grid
-C_TEXT    = "#014156"      # Dark blue text
-C_BORDER  = "#767879"      # Gray border
+# Color scheme (from LaTeX paper - light shades)
+C_LAMMPS  = "#CECBF6"      # Light purple for LAMMPS (HPC)
+C_RESNET  = "#F7C1C1"      # Light red for ResNet-50 (AI)
+C_BG      = "#FEFDFB"      # Very light background
+C_GRID    = "#E8E5DC"      # Pale gray grid
+C_TEXT    = "#444841"      # Dark gray text
+C_BORDER  = "#5F5E5A"      # Dark gray border
 
 # Load test results
 results_file = Path("/home/anila/test_results/test_results_merged.json")

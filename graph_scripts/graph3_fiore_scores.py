@@ -1,6 +1,7 @@
 """
 Graph 3: FIORE Scores - LAMMPS vs ResNet-50 (Overall Workload Scores)
 Horizontal bar for easy reading on poster
+Reads data from /home/anila/test_results folder
 """
 
 import matplotlib
@@ -8,18 +9,22 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 import numpy as np
+from data_loader import load_test_results, calculate_fiore_score
 
-C_LAMMPS  = "#2392b7"
-C_RESNET  = "#767879"
-C_BG      = "#ffffff"
-C_GRID    = "#a7d0de"
-C_TEXT    = "#014156"
-C_BORDER  = "#014156"
+C_LAMMPS  = "#CECBF6"   # light purple (LAMMPS/HPC)
+C_RESNET  = "#F7C1C1"   # light red (ResNet-50/AI)
+C_BG      = "#FEFDFB"   # very light background
+C_GRID    = "#E8E5DC"   # pale gray grid
+C_TEXT    = "#444841"   # dark gray text
+C_BORDER  = "#5F5E5A"   # dark gray border
 
-# Only overall workload FIORE scores (from actual test results analysis)
+# ── Load data from test results ──────────────────────────────────
+data = load_test_results()
+
+# Only overall workload FIORE scores
 workloads = ["LAMMPS (HPC)", "ResNet-50 (AI)"]
-lammps_fiore = 0.038
-resnet_fiore = 0.154
+lammps_fiore = calculate_fiore_score(data, 'lammps')
+resnet_fiore = calculate_fiore_score(data, 'resnet50')
 
 x     = np.arange(len(workloads))
 width = 0.6

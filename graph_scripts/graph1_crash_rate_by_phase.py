@@ -2,6 +2,7 @@
 Graph 1: Crash Rate by Fault Phase - LAMMPS vs ResNet-50
 LAMMPS  = #2392b7 (blue)
 ResNet-50 = #767879 (dark grey)
+Reads data from /home/anila/test_results folder
 """
 
 import matplotlib
@@ -9,29 +10,21 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 import numpy as np
+from data_loader import load_test_results, get_crash_rates_by_phase, get_phase_display_labels
 
-# ── Color palette ──────────────────────────────────────────────
-C_LAMMPS    = "#2392b7"   # blue  (from palette)
-C_RESNET    = "#767879"   # dark grey (from palette)
-C_BG        = "#ffffff"   # white background for clarity
-C_GRID      = "#a7d0de"   # pale blue grid
-C_TEXT      = "#014156"   # dark teal text
-C_BORDER    = "#014156"   # dark teal border
-C_HIGHLIGHT = "#0283ad"   # accent for annotations
+# ── Color palette (from LaTeX paper - light shades) ──────────────────────────────────────────────────
+C_LAMMPS    = "#CECBF6"   # light purple (LAMMPS/HPC)
+C_RESNET    = "#F7C1C1"   # light red (ResNet-50/AI)
+C_BG        = "#FEFDFB"   # very light background
+C_GRID      = "#E8E5DC"   # pale gray grid
+C_TEXT      = "#444841"   # dark gray text
+C_BORDER    = "#5F5E5A"   # dark gray border
+C_HIGHLIGHT = "#534AB7"   # accent (dark purple)
 
-# ── Data ────────────────────────────────────────────────────────
-phases = [
-    "Baseline",
-    "Short\nI/O",
-    "Cascading",
-    "Delayed\nInj.",
-    "Errors",
-    "Transient",
-    "Silent\nCorrupt.",
-]
-
-lammps_crash = [0.0,  25.0,  66.7, 100.0, 100.0, 100.0,  0.0]
-resnet_crash = [0.0, 100.0, 100.0, 100.0, 100.0, 100.0,  0.0]
+# ── Load data from test results ──────────────────────────────────
+data = load_test_results()
+_, lammps_crash, resnet_crash = get_crash_rates_by_phase(data)
+phases = get_phase_display_labels()
 
 x     = np.arange(len(phases))
 width = 0.35
@@ -61,14 +54,17 @@ for bar in list(bars1) + list(bars2):
                 fontsize=9, color=C_TEXT, fontweight='bold')
 
 # average dashed lines
-ax.axhline(65.4, color=C_LAMMPS, linestyle='--',
+lammps_avg = np.mean(lammps_crash)
+resnet_avg = np.mean(resnet_crash)
+
+ax.axhline(lammps_avg, color=C_LAMMPS, linestyle='--',
            linewidth=1.8, zorder=2, alpha=0.85)
-ax.axhline(80.8, color=C_RESNET,  linestyle='--',
+ax.axhline(resnet_avg, color=C_RESNET,  linestyle='--',
            linewidth=1.8, zorder=2, alpha=0.85)
-ax.text(6.55, 67.0, "LAMMPS avg 65.4%",
+ax.text(6.55, lammps_avg + 2, f"LAMMPS avg {lammps_avg:.1f}%",
         fontsize=8.5, color=C_LAMMPS,
         fontstyle='italic', fontweight='bold')
-ax.text(6.55, 82.5, "ResNet avg 80.8%",
+ax.text(6.55, resnet_avg + 2, f"ResNet avg {resnet_avg:.1f}%",
         fontsize=8.5, color=C_RESNET,
         fontstyle='italic', fontweight='bold')
 

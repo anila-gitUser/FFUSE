@@ -8,7 +8,7 @@ scripts = [
     "graph1_crash_rate_by_phase.py",
     "graph2_overall_comparison.py",
     "graph3_fiore_scores.py",
-    "graph4_radar_resilience.py",
+    "graph4_heatmap_resilience.py",
     "graph5_summary_dashboard.py",
 ]
 
