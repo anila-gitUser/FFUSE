@@ -504,6 +504,32 @@ class TestHarness:
             self.reload_fuse_config()
         except Exception as e:
             print(f"[ERROR] Failed to update config: {e}")
+
+    def update_transient_config(self, config_file: Path, transient_rate: float) -> None:
+        """Update transient fault config in config file for a specific rate."""
+        try:
+            with open(config_file, 'r') as f:
+                config = json.load(f)
+
+            config["fault_injection"]["transient_write_error_rate"] = transient_rate
+
+            # Disable other fault injection modes so transient mode is isolated
+            config["fault_injection"]["fail_rate"] = 0
+            config["fault_injection"]["error_code"] = 0
+            config["fault_injection"]["short_read_bytes"] = 0
+            config["fault_injection"]["short_write_bytes"] = 0
+            config["fault_injection"]["permanent_write"] = False
+            config["fault_injection"]["drop_writes"] = False
+            config["fault_injection"]["silent_corruption"] = False
+            config["fault_injection"]["corruption_rate"] = 0.0
+            config["fault_injection"]["delay_ms"] = 0
+
+            with open(config_file, 'w') as f:
+                json.dump(config, f, indent=2)
+
+            self.reload_fuse_config()
+        except Exception as e:
+            print(f"[ERROR] Failed to update transient config: {e}")
     
     def update_cascading_config(self, config_file: Path, **kwargs) -> None:
         """Update cascading fault config with multiple parameters"""
@@ -1612,51 +1638,13 @@ class TestHarness:
         config_file = self.config_dir / "config" / "args_transient.json"
 
         for rate in transient_rates:
-            # Test 4.X.1: HDF5 with transient errors
-#             test_id = f"transient_hdf5_{int(rate*100)}pct"
-#             print(f"\n[TEST] {test_id} ({rate*100}% failure rate)...")
-# 
-#             try:
-#                 with open(config_file, 'r') as f:
-#                     config = json.load(f)
-#                 config["fault_injection"]["transient_write_error_rate"] = rate
-#                 with open(config_file, 'w') as f:
-#                     json.dump(config, f, indent=2)
-#                 self.reload_fuse_config()
-#             except Exception as e:
-#                 print(f"[ERROR] Failed to update transient config: {e}")
-# 
-#             time.sleep(0.2)
-# 
-#             result = self.run_h5dump(str(self.mount_dir / "test_baseline.h5"))
-#             
-#             test_result = TestResult(
-#                 test_id=test_id,
-#                 workload_type="hdf5",
-#                 timestamp=datetime.now().isoformat(),
-#                 phase="phase_4_transient",
-#                 test_config={
-#                     "transient_error_rate": rate
-#                 },
-#                 application_crashed=result["exit_code"] != 0,
-#                 exit_code=result["exit_code"],
-#                 execution_time_ms=result["elapsed_ms"],
-#                 error_reported=result["exit_code"] != 0,
-#                 data_integrity_ok=result["success"],
-#                 baseline_hash=self.baseline_hash,
-#                 result_hash=None,
-#                 hash_mismatch=False,
-#                 silent_failure=False,
-#                 retried=False,
-#                 retry_count=0,
-#                 observations=f"Transient error rate {rate*100}%. "
-#                               f"Exit code: {result['exit_code']}",
-#                 recommendations="Monitor retry behavior"
-#             )
-#             
-#             self.test_results.append(test_result)
-#             print(f"[TEST] Result: {'CRASH' if result['exit_code'] != 0 else 'PASS'}")
-#             
+            print(f"\n[TRANSIENT] Applying rate={rate:.2f} to config before running workloads")
+            try:
+                self.update_transient_config(config_file, rate)
+                time.sleep(0.2)
+            except Exception as e:
+                print(f"[ERROR] Failed to update transient config: {e}")
+
             # Test 4.X.2: LAMMPS with transient errors (HPC WORKLOAD)
             test_id = f"transient_lammps_{int(rate*100)}pct"
             print(f"\n[TEST] {test_id}...")

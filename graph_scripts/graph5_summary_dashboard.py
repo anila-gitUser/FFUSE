@@ -13,7 +13,8 @@ import numpy as np
 from data_loader import (
     load_test_results, get_overall_crash_rate,
     get_crash_rates_by_phase, get_silent_failure_rate,
-    get_data_integrity_rate, calculate_fiore_score
+    get_data_integrity_rate, calculate_fiore_score, get_fiore_stats,
+    get_phase_display_labels
 )
 
 C_LAMMPS = "#CECBF6"   # light purple (LAMMPS/HPC)
@@ -31,6 +32,8 @@ lammps_silent, resnet_silent = get_silent_failure_rate(data)
 lammps_integrity, resnet_integrity = get_data_integrity_rate(data)
 lammps_fiore = calculate_fiore_score(data, 'lammps')
 resnet_fiore = calculate_fiore_score(data, 'resnet50')
+lammps_fiore_stats = get_fiore_stats(data, 'lammps')
+resnet_fiore_stats = get_fiore_stats(data, 'resnet50')
 
 # For crash rate by phase
 _, lammps_crash_phase, resnet_crash_phase = get_crash_rates_by_phase(data)
@@ -56,8 +59,7 @@ gs  = gridspec.GridSpec(3, 1, figure=fig,
 ax2 = fig.add_subplot(gs[0])
 style(ax2)
 
-phases_s  = ["Base.", "Short\nI/O", "Casc.",
-             "Delay.", "Err.", "Trans.", "Silent"]
+phases_s = get_phase_display_labels()
 lc = lammps_crash_phase
 rc = resnet_crash_phase
 x  = np.arange(len(phases_s))
@@ -129,13 +131,13 @@ hb2 = ax4.barh(fiore_labels, fiore_vals,
                color=fiore_colors,
                edgecolor=C_BORDER, linewidth=0.9,
                height=0.40, zorder=3)
-for bar, v in zip(hb2, fiore_vals):
+for bar, v, stats in zip(hb2, fiore_vals, [lammps_fiore_stats, resnet_fiore_stats]):
     ax4.text(v + 0.004,
              bar.get_y() + bar.get_height() / 2.,
-             f"{v:.3f}",
+             f"{v:.3f}\n({stats['failures_without_info']}/{stats['total_tests']})\nCI [{stats['ci_lower']:.3f}, {stats['ci_upper']:.3f}]",
              va='center', ha='left',
-             fontsize=13, fontweight='bold',
-             color=C_TEXT)
+             fontsize=10, fontweight='bold',
+             color=C_TEXT, linespacing=1.1)
 
 ax4.text(0.05,  -0.7, "Good",     fontsize=8,
          color='green',      ha='center')
@@ -150,9 +152,9 @@ ax4.set_title("(c) FIORE Score\n(lower = more resilient)",
               fontsize=13, fontweight='bold')
 ax4.tick_params(axis='y', labelsize=12)
 
-fig.suptitle(
-    "FFUSE Fault Injection — LAMMPS vs ResNet-50 Summary",
-    fontsize=17, fontweight='bold', color=C_TEXT, y=1.01)
+#fig.suptitle(
+    #"FFUSE Fault Injection — LAMMPS vs ResNet-50 Summary",
+    #fontsize=17, fontweight='bold', color=C_TEXT, y=1.01)
 
 plt.savefig("graphs/graph5_summary_dashboard.png",
             dpi=300, bbox_inches='tight', facecolor=C_BG)

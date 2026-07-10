@@ -28,7 +28,7 @@ lammps_crash, resnet_crash = get_overall_crash_rate(data)
 lammps_silent, resnet_silent = get_silent_failure_rate(data)
 lammps_integrity, resnet_integrity = get_data_integrity_rate(data)
 
-metrics       = ["Crash Rate", "Silent\nFailure Rate",
+metrics       = ["Crash Rate", "Silent Corruption\nDetection Rate",
                  "Data Integrity\nRate"]
 lammps_vals   = [lammps_crash, lammps_silent, lammps_integrity]
 resnet_vals   = [resnet_crash, resnet_silent, resnet_integrity]
@@ -71,9 +71,9 @@ ax.set_xlabel("Resilience Metric",
               fontsize=13, color=C_TEXT, labelpad=10)
 ax.set_ylabel("Rate (%)",
               fontsize=13, color=C_TEXT, labelpad=10)
-ax.set_title(
-    "Overall Resilience Comparison: LAMMPS vs ResNet-50",
-    fontsize=15, color=C_TEXT, fontweight='bold', pad=14)
+# ax.set_title(
+#     "Overall Resilience Comparison: LAMMPS vs ResNet-50",
+#     fontsize=15, color=C_TEXT, fontweight='bold', pad=14)
 ax.set_xticks(x)
 ax.set_xticklabels(metrics, fontsize=12, color=C_TEXT)
 ax.set_ylim(0, 110)

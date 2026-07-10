@@ -6,6 +6,7 @@ Reads from /home/anila/test_results folder and calculates metrics
 import json
 from pathlib import Path
 from collections import defaultdict
+from math import sqrt
 
 
 def load_test_results(results_file="/home/anila/test_results/test_results_merged.json"):
@@ -18,12 +19,12 @@ def get_phase_mapping():
     """Returns mapping of phase keys to display labels"""
     return {
         'baseline': 'Baseline',
+        'errors': 'Error Injection',
         'short_io': 'Short I/O',
+        'transient': 'Transient Errors',
         'cascading': 'Cascading',
-        'delayed_injection': 'Delayed Inj.',
-        'errors': 'Errors',
-        'transient': 'Transient',
-        'silent_corruption': 'Silent Corrupt.',
+        'delayed_injection': 'Delayed Injection',
+        'silent_corruption': 'Silent Corruption',
     }
 
 
@@ -118,31 +119,58 @@ def get_data_integrity_rate(data):
     return lammps_rate, resnet_rate
 
 
+def wilson_interval(successes, total, z=1.96):
+    """Return Wilson score interval for a proportion."""
+    if total <= 0:
+        return 0.0, 0.0
+
+    p = successes / total
+    denom = 1 + (z * z) / total
+    center = (p + (z * z) / (2 * total)) / denom
+    margin = (z / denom) * sqrt((p * (1 - p) / total) + ((z * z) / (4 * total * total)))
+    lower = max(0.0, center - margin)
+    upper = min(1.0, center + margin)
+    return lower, upper
+
+
+def get_fiore_stats(data, workload_type):
+    """Return FIORE score plus raw counts and Wilson confidence interval."""
+    results = data.get('test_results', [])
+    workload_results = [r for r in results if r.get('workload_type') == workload_type]
+
+    if not workload_results:
+        return {
+            'total_tests': 0,
+            'failures_without_info': 0,
+            'fiore_score': 0.0,
+            'ci_lower': 0.0,
+            'ci_upper': 0.0,
+        }
+
+    total = len(workload_results)
+    failures_without_info = sum(
+        1 for r in workload_results
+        if r.get('application_crashed') and not r.get('error_reported')
+    )
+    fiore = failures_without_info / total if total > 0 else 0.0
+    ci_lower, ci_upper = wilson_interval(failures_without_info, total)
+
+    return {
+        'total_tests': total,
+        'failures_without_info': failures_without_info,
+        'fiore_score': fiore,
+        'ci_lower': ci_lower,
+        'ci_upper': ci_upper,
+    }
+
+
 def calculate_fiore_score(data, workload_type):
     """
     Calculate FIORE (Fault Injection Occurrence & Recovery Efficacy) score
-    FIORE = (crash_rate + silent_failure_rate) / 100
-    Lower score is better (more fault tolerant)
+    Paper definition: FIORE = (Failures without error reporting) / (Total test cases)
+    Lower score is better (closer to 0)
     """
-    results = data.get('test_results', [])
-    
-    workload_results = [r for r in results if r.get('workload_type') == workload_type]
-    
-    if not workload_results:
-        return 0.0
-    
-    # Count crashes and silent failures
-    crashes = sum(1 for r in workload_results if r.get('application_crashed'))
-    silent = sum(1 for r in workload_results if r.get('silent_failure'))
-    total = len(workload_results)
-    
-    crash_rate = (crashes / total) if total > 0 else 0
-    silent_rate = (silent / total) if total > 0 else 0
-    
-    # FIORE score combines crash and silent failure rates
-    fiore = crash_rate + (silent_rate * 0.5)  # Silent failures weighted less
-    
-    return fiore
+    return get_fiore_stats(data, workload_type)['fiore_score']
 
 
 def get_survival_rates_by_phase(data):
@@ -162,10 +190,10 @@ def get_phase_display_labels():
     """Get display labels for phases (shortened for compact graphs)"""
     return [
         "Baseline",
+        "Error\nInjection",
         "Short\nI/O",
+        "Transient\nErrors",
         "Cascading",
-        "Delayed\nInj.",
-        "Errors",
-        "Transient",
-        "Silent\nCorrupt.",
+        "Delayed\nInjection",
+        "Silent\nCorruption",
     ]

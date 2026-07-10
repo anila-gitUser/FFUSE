@@ -10,6 +10,13 @@ import sys
 from pathlib import Path
 from datetime import datetime
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from graph_scripts.data_loader import get_fiore_stats
+
+
 class HTMLReportGenerator:
     """Generate HTML report from test results - 7-phase workflow with multi-workload support (LAMMPS, ResNet-50)"""
     
@@ -121,14 +128,11 @@ class HTMLReportGenerator:
             error_reported = sum(1 for r in workload_results if r.get("error_reported", False))
             data_ok = sum(1 for r in workload_results if r.get("data_integrity_ok", False))
             
-            # Calculate FIORE score per workload
-            # FIORE score = (failures without error information) / (total tests)
-            # Measures resilience: lower score = better resilience
-            failures_without_info = sum(
-                1 for r in workload_results 
-                if r.get("application_crashed", False) and not r.get("error_reported", False)
-            )
-            fiore_score = failures_without_info / total if total > 0 else 0
+            fiore_stats = get_fiore_stats({"test_results": self.all_results}, workload_type)
+            fiore_score = fiore_stats["fiore_score"]
+            fiore_failures = fiore_stats["failures_without_info"]
+            fiore_ci_low = fiore_stats["ci_lower"]
+            fiore_ci_high = fiore_stats["ci_upper"]
             
             self.metrics_by_workload[workload_type] = {
                 "total_tests": total,
@@ -139,7 +143,10 @@ class HTMLReportGenerator:
                 "error_detection_rate": f"{error_reported/total*100:.1f}%" if total > 0 else "0%",
                 "data_integrity_ok": data_ok,
                 "data_integrity_rate": f"{data_ok/total*100:.1f}%" if total > 0 else "0%",
-                "fiore_score": fiore_score
+                "fiore_score": fiore_score,
+                "fiore_failures": fiore_failures,
+                "fiore_ci_low": fiore_ci_low,
+                "fiore_ci_high": fiore_ci_high,
             }
     
     def _get_phase_stats_by_workload(self, phase_name):
@@ -371,25 +378,61 @@ class HTMLReportGenerator:
         
         metrics = self.robustness_metrics
         
-        # Calculate FIORE score per workload
-        # FIORE = Failures In OPeration without Errored returns
-        # Formula: (crashes where error was NOT reported) / (total tests)
-        # Lower score = better resilience (closer to 0 is optimal)
-        fiore_scores_html = ""
+        # Build per-workload metrics table
+        per_workload_rows = ""
+        # Column headers: Workload | Total | Crash Rate | Silent Failure | Data Integrity | Error Detection | FIORE
         for workload, stats in sorted(self.metrics_by_workload.items()):
-            fiore_score = stats.get("fiore_score", 0)
-            fiore_scores_html += f"        <strong>{workload.upper()}:</strong> {fiore_score:.2f}<br/>\n"
-        
+            # Skip IOR/HDF5 if present
+            if workload in ["ior", "hdf5"]:
+                continue
+            total = stats.get("total_tests", 0)
+            crash_rate = stats.get("crash_rate", "N/A")
+            silent_rate = stats.get("silent_failure_rate", "N/A")
+            data_rate = stats.get("data_integrity_rate", "N/A")
+            error_det = stats.get("error_detection_rate", "N/A")
+            fiore_failures = stats.get("fiore_failures", 0)
+            fiore_score = stats.get("fiore_score", 0.0)
+            fiore_ci_low = stats.get("fiore_ci_low", 0.0)
+            fiore_ci_high = stats.get("fiore_ci_high", 0.0)
+            per_workload_rows += (
+                f"        <tr>"
+                f"<td>{workload.upper()}</td>"
+                f"<td>{total}</td>"
+                f"<td>{crash_rate}</td>"
+                f"<td>{silent_rate}</td>"
+                f"<td>{data_rate}</td>"
+                f"<td>{error_det}</td>"
+                f"<td>{fiore_failures}/{total}</td>"
+                f"<td>{fiore_score:.3f}</td>"
+                f"<td>[{fiore_ci_low:.3f}, {fiore_ci_high:.3f}]</td>"
+                f"</tr>\n"
+            )
+
+        # Overall metrics for reference
+        overall_crash = metrics.get('crash_rate', 'N/A')
+        overall_silent = metrics.get('silent_failure_rate', 'N/A')
+        overall_data = metrics.get('data_integrity_rate', 'N/A')
+        overall_error_det = metrics.get('error_detection_rate', 'N/A')
+
         return f"""
     <h2>Actual Robustness Metrics</h2>
     <div class="metric">
-        <strong>FIORE Score (per workload):</strong><br/>
-        <em>Formula: (crashes without error reporting) / (total tests)<br/>
-        Lower score = better resilience (0 is optimal)</em><br/>
-{fiore_scores_html}        <strong>Crash Rate:</strong> {metrics['crash_rate']}<br/>
-        <strong>Silent Failure Rate:</strong> {metrics['silent_failure_rate']}<br/>
-        <strong>Data Integrity Rate:</strong> {metrics['data_integrity_rate']}<br/>
-        <strong>Error Detection Rate:</strong> {metrics['error_detection_rate']}
+        <p><strong>Overall</strong>: Crash Rate: {overall_crash} | Silent Failure Rate: {overall_silent} | Data Integrity: {overall_data} | Error Detection: {overall_error_det}</p>
+        <h3>Per-Workload Metrics</h3>
+        <table>
+            <tr>
+                <th>Workload</th>
+                <th>Total Tests</th>
+                <th>Crash Rate</th>
+                <th>Silent Failure Rate</th>
+                <th>Data Integrity Rate</th>
+                <th>Error Detection Rate</th>
+                <th>Unreported Failures</th>
+                <th>FIORE Score</th>
+                <th>95% Wilson CI</th>
+            </tr>
+{per_workload_rows}        </table>
+        <p><em>FIORE Score = (crashes without error reporting) / (total tests). Lower is better. Wilson intervals are shown for the proportion estimate.</em></p>
     </div>
 """
     

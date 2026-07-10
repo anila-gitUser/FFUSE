@@ -73,9 +73,9 @@ ax.set_xlabel("Fault Injection Phase",
               fontsize=13, color=C_TEXT, labelpad=10)
 ax.set_ylabel("Crash Rate (%)",
               fontsize=13, color=C_TEXT, labelpad=10)
-ax.set_title(
-    "Crash Rate by Fault Phase: LAMMPS vs ResNet-50",
-    fontsize=15, color=C_TEXT, fontweight='bold', pad=14)
+#ax.set_title(
+#    "Crash Rate by Fault Phase: LAMMPS vs ResNet-50",
+#    fontsize=15, color=C_TEXT, fontweight='bold', pad=14)
 ax.set_xticks(x)
 ax.set_xticklabels(phases, fontsize=10.5, color=C_TEXT)
 ax.set_ylim(0, 125)
