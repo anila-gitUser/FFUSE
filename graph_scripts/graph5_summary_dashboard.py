@@ -1,12 +1,30 @@
 """
 Graph 5: Summary Dashboard - 3 Vertical Panels
 Three key panels combining key findings
-Reads data from /home/anila/test_results folder
+Reads data from $FAULT_INJECTION_RESULTS_DIR folder
 """
+
+import sys
+from pathlib import Path
+
+# Add project root to path
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
+import matplotlib.gridspec as gridspec
+import matplotlib.ticker as mticker
+import numpy as np
+from data_loader import (
+    load_test_results, get_overall_crash_rate,
+    get_crash_rates_by_phase, get_silent_failure_rate,
+    get_data_integrity_rate, calculate_fiore_score, get_fiore_stats,
+    get_phase_display_labels
+)
+from config.paths import get_test_results_dir, get_merged_results_path
 import matplotlib.gridspec as gridspec
 import matplotlib.ticker as mticker
 import numpy as np

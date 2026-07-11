@@ -1,7 +1,13 @@
 """
 Unified data loader for all graph scripts
-Reads from /home/anila/test_results folder and calculates metrics
+Reads from $FAULT_INJECTION_RESULTS_DIR folder and calculates metrics
 """
+
+import json
+from pathlib import Path
+from collections import defaultdict
+from math import sqrt
+from config.paths import get_test_results_dir, get_merged_results_path
 
 import json
 from pathlib import Path
@@ -9,7 +15,7 @@ from collections import defaultdict
 from math import sqrt
 
 
-def load_test_results(results_file="/home/anila/test_results/test_results_merged.json"):
+def load_test_results(results_file=str(get_merged_results_path())):
     """Load test results from JSON file"""
     with open(results_file, 'r') as f:
         return json.load(f)
@@ -103,18 +109,34 @@ def get_silent_failure_rate(data):
 
 
 def get_data_integrity_rate(data):
-    """Calculate data integrity rate for both workloads"""
+    """Calculate data integrity rate for both workloads using hash-based method with operation-based fallback"""
     results = data.get('test_results', [])
     
     # LAMMPS data integrity
     lammps_results = [r for r in results if r.get('workload_type') == 'lammps']
-    lammps_integrity = sum(1 for r in lammps_results if r.get('data_integrity_ok'))
-    lammps_rate = (lammps_integrity / len(lammps_results) * 100) if lammps_results else 0
+    
+    # Try hash-based method first
+    lammps_hash_verified = [r for r in lammps_results if r.get('baseline_hash') and r.get('result_hash')]
+    if lammps_hash_verified:
+        lammps_integrity = sum(1 for r in lammps_hash_verified if not r.get('hash_mismatch', False))
+        lammps_rate = (lammps_integrity / len(lammps_hash_verified) * 100) if lammps_hash_verified else 0
+    else:
+        # Fallback to operation-based method
+        lammps_integrity = sum(1 for r in lammps_results if r.get('data_integrity_ok'))
+        lammps_rate = (lammps_integrity / len(lammps_results) * 100) if lammps_results else 0
     
     # ResNet-50 data integrity
     resnet_results = [r for r in results if r.get('workload_type') == 'resnet50']
-    resnet_integrity = sum(1 for r in resnet_results if r.get('data_integrity_ok'))
-    resnet_rate = (resnet_integrity / len(resnet_results) * 100) if resnet_results else 0
+    
+    # Try hash-based method first
+    resnet_hash_verified = [r for r in resnet_results if r.get('baseline_hash') and r.get('result_hash')]
+    if resnet_hash_verified:
+        resnet_integrity = sum(1 for r in resnet_hash_verified if not r.get('hash_mismatch', False))
+        resnet_rate = (resnet_integrity / len(resnet_hash_verified) * 100) if resnet_hash_verified else 0
+    else:
+        # Fallback to operation-based method
+        resnet_integrity = sum(1 for r in resnet_results if r.get('data_integrity_ok'))
+        resnet_rate = (resnet_integrity / len(resnet_results) * 100) if resnet_results else 0
     
     return lammps_rate, resnet_rate
 
