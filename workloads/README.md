@@ -1,14 +1,16 @@
 # Workloads Directory
 
-This directory contains training scripts and helper functions for different workloads used in the fault injection testing framework.
+This directory contains scientific computing workloads for fault injection testing.
 
-## Structure
+## Supported Workloads
 
-### ResNet-50 Workload
+### ResNet-50 (Deep Learning)
 
 **Files:**
 - `resnet_train.py` - Standalone script for training ResNet-50 on CIFAR-10
 - `resnet_helper.py` - Helper functions for environment setup, configuration, and analysis
+
+**Purpose:** Deep learning model training checkpoint I/O testing
 
 **Usage:**
 ```python
@@ -32,11 +34,13 @@ python3 workloads/resnet_train.py \
   --learning-rate 0.01
 ```
 
-### LAMMPS Workload
+### LAMMPS (Molecular Dynamics)
 
 **Files:**
 - `lammps_input.lj` - LAMMPS input template for Lennard-Jones fluid simulation
 - `lammps_helper.py` - Helper functions for environment setup, simulation execution, and analysis
+
+**Purpose:** Molecular dynamics simulation checkpoint I/O testing
 
 **Usage:**
 ```python
@@ -77,6 +81,49 @@ from workloads.lammps_helper import (
 )
 ```
 
+## Fault Injection Testing
+
+Each workload is tested through the 7-phase fault injection workflow:
+
+1. **Baseline**: Normal operation without faults
+2. **Error Injection**: POSIX error codes (EIO, EAGAIN, etc.)
+3. **Short I/O**: Partial read/write operations
+4. **Transient Errors**: Temporary failures with retries
+5. **Cascading**: Multiple simultaneous fault types
+6. **Delayed Injection**: High latency with faults
+7. **Silent Corruption**: Data corruption without error reporting
+
+## Silent Corruption Detection
+
+Both workloads implement hash-based silent corruption detection:
+
+- **LAMMPS**: Directory hash of checkpoint files
+- **ResNet-50**: Directory hash of model checkpoint files
+- **Detection**: Compare post-fault hashes against baseline hashes
+
+## Results Interpretation
+
+### LAMMPS Results
+- **Crash**: Simulation terminates abnormally
+- **Silent Failure**: Simulation completes with corrupted checkpoint
+- **Detection**: Hash mismatch identifies corrupted checkpoints
+
+### ResNet-50 Results  
+- **Crash**: Training process terminates abnormally
+- **Silent Failure**: Training completes with corrupted model
+- **Detection**: Hash mismatch identifies corrupted models
+
+## Configuration
+
+### LAMMPS Configuration
+- **Input File**: `lammps_input.lj`
+- **Checkpoint Directory**: `lammps_checkpoints/`
+- **Typical Checkpoint Sizes**: 10MB - 500MB depending on simulation scale
+
+### ResNet-50 Configuration
+- **Model**: ResNet-50 pretrained on ImageNet
+- **Checkpoint Directory**: `resnet_checkpoints/`
+- **Typical Checkpoint Sizes**: 100MB - 500MB depending on model parameters
 
 ## Adding New Workloads
 
@@ -90,3 +137,4 @@ To add a new workload:
    - `analyze_output()` - Parse output and extract metrics
 3. Import helpers in `test_harness.py`
 4. Add test logic using helpers instead of inline strings
+5. Update documentation and HTML report generation

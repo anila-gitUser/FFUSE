@@ -1,3 +1,4 @@
+from config.paths import get_test_results_dir, get_merged_results_path
 #!/usr/bin/env python3
 """
 LAMMPS + ResNet-50 Fault Injection Test Executor
@@ -77,8 +78,8 @@ class TestHarness:
     """Test execution harness for LAMMPS and ResNet-50 workloads"""
     
     def __init__(self, base_dir="/home/anila/fuse_test",
-                 results_dir="/home/anila/test_results",
-                 config_dir="/home/anila/Documents/PhD_Research/Codes/fault_injection_fuse"):
+                 results_dir=str(get_test_results_dir()),
+                 config_dir=str(get_project_root())):
         self.base_dir = Path(base_dir)
         self.backing_dir = self.base_dir / "backing"
         self.mount_dir = self.base_dir / "mount"

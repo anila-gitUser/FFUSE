@@ -1,10 +1,44 @@
-# Silent Corruption Detection Feature - Implementation Summary
+# Silent Corruption Detection Feature
 
 ## Overview
-This document describes the implementation of silent corruption detection capabilities in the fault injection testing framework.
+This document describes the silent corruption detection capabilities in the fault injection testing framework for LAMMPS and ResNet-50 workloads. Silent corruption is the most dangerous fault type because it corrupts data without triggering application crashes, causing systems to continue running with incorrect data.
 
-## Problem Statement
-The previous implementation of silent corruption testing showed 0% crashes across all workloads, which was **correct behavior** but misleading. Silent corruption is designed to corrupt data without triggering application crashes, making it the most dangerous fault type. The system lacked proper detection mechanisms to identify when silent corruption occurred.
+## Why Silent Corruption Detection Matters
+Silent corruption is particularly dangerous because:
+- Applications continue running successfully
+- No error messages or warnings are displayed
+- Data integrity is silently compromised
+- Results appear valid but contain corrupted values
+- Traditional error handling cannot detect it
+
+## Detection Mechanism
+
+The framework uses hash-based detection to identify silent corruption:
+
+### Baseline Phase Setup
+```bash
+# During baseline phase (Phase 1)
+./test_results/orchestrate_tests.sh baseline
+
+# System computes and saves reference hashes:
+# - LAMMPS checkpoint directory hashes  
+# - ResNet-50 checkpoint directory hashes
+
+# Hashes saved to: test_results/baseline_hashes.json
+```
+
+### Silent Corruption Phase Execution
+```bash
+# During silent corruption phase (Phase 7)
+./test_results/orchestrate_tests.sh silent_corruption
+
+# System:
+# 1. Loads baseline hashes from baseline_hashes.json
+# 2. Runs workloads with silent corruption enabled
+# 3. Computes hashes of resulting files
+# 4. Compares to baseline hashes
+# 5. Reports mismatches as detected corruption
+```
 
 ## Solution Implemented
 
@@ -18,7 +52,6 @@ The previous implementation of silent corruption testing showed 0% crashes acros
 #### 1.2 Baseline Phase Updates
 - **LAMMPS baseline**: Now captures hash of `lammps_checkpoints/` directory
 - **ResNet-50 baseline**: Now captures hash of `resnet_checkpoints/` directory
-- **HDF5 baseline**: Already had single file hash tracking
 
 #### 1.3 Silent Corruption Detection Logic
 Updated `run_phase7_silent_corruption()` to detect corruption for all workloads:
@@ -52,7 +85,13 @@ is_silent_failure = (resnet_result["exit_code"] == 0) and hash_mismatch
 - **Enhanced workload breakdown**: Now shows corruption detection warnings
 - **Example format**:
   ```
-  HDF5
+  LAMMPS
+  0/4 crashes (0.0%)
+  4/4 OK (100.0%)
+  0 silent
+  FIORE: 0.000
+  
+  RESNET-50
   0/4 crashes (0.0%)
   4/4 OK (100.0%)
   0 silent
@@ -85,12 +124,12 @@ Workload Breakdown (Crashes / Success Rate / Silent Failures / Corruption Detect
 
 ### 1. Hash-Based Detection
 - Uses SHA256 for cryptographic integrity
-- Single file hashing for HDF5
-- Directory hashing for LAMMPS and ResNet-50 (multiple checkpoint files)
+- Directory hashing for LAMMPS (multiple checkpoint files)
+- Directory hashing for ResNet-50 (multiple checkpoint files)
 
 ### 2. Silent Failure Classification
 A test is classified as a **silent failure** when:
-1. Application crashes (`exit_code = 0`)
+1. Application completes successfully (`exit_code = 0`)
 2. Hash mismatch detected (`hash_mismatch = True`)
 3. No error reported (`error_reported = False`)
 
@@ -152,7 +191,7 @@ def compute_directory_hash(self, dirpath: str) -> Optional[str]:
 
 1. **Accurate Silent Corruption Detection**: Can now detect when silent corruption actually occurs
 2. **Quantifiable Metrics**: Detection rates and risk assessments provide clear measurements
-3. **Comprehensive Coverage**: Works across all three workload types (HDF5, LAMMPS, ResNet-50)
+3. **Comprehensive Coverage**: Works across both workload types (LAMMPS, ResNet-50)
 4. **Clear Reporting**: Dedicated analysis section makes findings immediately obvious
 5. **Baselines Established**: Hash tracking allows comparison between clean and corrupted runs
 

@@ -1,3 +1,4 @@
+from config.paths import get_test_results_dir, get_merged_results_path
 """
 Graph 3: FIORE Scores - LAMMPS vs ResNet-50 (Overall Workload Scores)
 Horizontal bar for easy reading on poster

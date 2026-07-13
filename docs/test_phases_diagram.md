@@ -1,4 +1,4 @@
-# HDF5 FAULT INJECTION TEST PHASES
+# FAULT INJECTION TEST PHASES
 
 ## ORCHESTRATION WORKFLOW (Updated for 7-Phase Testing)
 
@@ -188,15 +188,19 @@ Setup → For each phase (baseline, errors, short_io, transient, cascading, dela
 
 | Phase | Test Types | Expected Tests | Focus Area |
 |-------|-----------|----------------|------------|
-| baseline | Baseline file creation, Normal I/O | 1-10 tests | Establish reference metrics |
-| errors | EIO, EAGAIN, EINTR, ENOMEM, ENOSPC × Read+Write | 10 tests (5×2) | Error code handling |
-| short_io | 512, 1024, 2048, 3072 bytes short × Read+Write | 8 tests (4×2) | Partial I/O retry logic |
-| transient | EAGAIN, EINTR × 1,3,5 retry scenarios | 6 tests (2×3) | Recovery testing |
+| baseline | Baseline checkpoint creation, Normal I/O | 2 tests | Establish reference metrics |
+| errors | EIO, EAGAIN, EINTR, ENOMEM, ENOSPC × Workloads | 10 tests (5×2) | Error code handling |
+| short_io | 512, 1024, 2048, 3072 bytes short × Workloads | 8 tests (4×2) | Partial I/O retry logic |
+| transient | EAGAIN, EINTR × 1,3,5 retry scenarios × Workloads | 12 tests (2×3×2) | Recovery testing |
 | cascading | Rapid operations, Error sequences, Combined config | 3-10 tests | Stress testing |
-| delayed_injection | 5s, 10s, 30s timeouts + stress test | 4 tests | Timeout and latency |
-| silent_corruption | Read, Write, Mixed operations with corruption | 3 tests | Data integrity checks |
+| delayed_injection | 5s, 10s, 30s timeouts + stress test × Workloads | 8 tests (4×2) | Timeout and latency |
+| silent_corruption | Multiple corruption rates × Workloads | 8-12 tests | Data integrity checks |
 
-**Total Expected Tests:** Approximately 35-50 tests (can scale to 120-480 based on iterations)
+**Total Expected Tests:** Approximately 43-62 tests (can scale based on corruption rate iterations)
+
+**Supported Workloads:**
+- **LAMMPS**: Molecular dynamics simulation checkpoint I/O
+- **ResNet-50**: Deep learning model training checkpoint I/O
 
 ---
 
@@ -254,7 +258,7 @@ logs/analysis.log                           # Analysis execution log
 
 ### Complete Automated Testing
 ```bash
-cd /home/anila/Documents/PhD_Research/Codes/fault_injection_fuse
+cd /path/to/fault_injection_fuse
 ./test_results/orchestrate_tests.sh all
 ```
 

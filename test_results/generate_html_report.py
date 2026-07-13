@@ -9,6 +9,7 @@ import json
 import sys
 from pathlib import Path
 from datetime import datetime
+from config.paths import get_test_results_dir, get_merged_results_path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -20,8 +21,8 @@ from graph_scripts.data_loader import get_fiore_stats
 class HTMLReportGenerator:
     """Generate HTML report from test results - 7-phase workflow with multi-workload support (LAMMPS, ResNet-50)"""
     
-    def __init__(self, results_dir="/home/anila/test_results",
-                 findings_file="/home/anila/test_results/research_findings.json"):
+    def __init__(self, results_dir=str(get_test_results_dir()),
+                 findings_file=str(get_test_results_dir() / "research_findings.json")):
         self.results_dir = Path(results_dir)
         self.findings_file = Path(findings_file)
         

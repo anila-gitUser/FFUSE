@@ -1,29 +1,22 @@
-# Updated orchestrate_tests.sh Workflow
+# Test Orchestration Workflow Guide
 
-## What Changed
+## Overview
 
-The `orchestrate_tests.sh` script has been updated to **cycle through all fault injection configurations** and run complete testing across all phases.
+The `orchestrate_tests.sh` script cycles through all fault injection configurations and runs complete testing across all 7 phases, providing comprehensive fault injection analysis for multiple workloads.
 
-### Old Behavior
+### Workflow Architecture
 ```
-Setup → Mount FUSE (baseline only) → Run all test phases → Stop FUSE
-         ↓ (with no fault injection)
-         All tests run under same fault injection config
-```
-
-### New Behavior ✓
-```
-Setup → For each phase (baseline, errors, transient, cascading, delayed_injection, silent_corruption):
-           → Mount FUSE (phase-specific config)
-           → Run complete test suite
-           → Save phase-specific results
-           → Stop FUSE
-           ↓
-        Merge all phase results
-           ↓
-        Analyze merged results
-           ↓
-        Generate report
+Setup → For each phase (baseline, errors, short_io, transient, cascading, delayed_injection, silent_corruption):
+            → Mount FUSE (phase-specific config)
+            → Run complete test suite (all workloads)
+            → Save phase-specific results
+            → Stop FUSE
+            ↓
+         Merge all phase results
+            ↓
+         Analyze merged results
+            ↓
+         Generate report
 ```
 
 ---
@@ -159,7 +152,7 @@ logs/analysis.log                           # Analysis execution log
 
 ### View merged results summary
 ```bash
-cat /home/anila/test_results/test_results_merged.json | python3 -m json.tool | head -50
+cat $FAULT_INJECTION_RESULTS_DIR (default: ./test_results)/test_results_merged.json | python3 -m json.tool | head -50
 ```
 
 Shows:
@@ -186,7 +179,7 @@ Shows:
 
 ### View robustness findings
 ```bash
-cat /home/anila/test_results/research_findings.json | python3 -m json.tool | grep -A 10 "Q3_robustness"
+cat $FAULT_INJECTION_RESULTS_DIR (default: ./test_results)/research_findings.json | python3 -m json.tool | grep -A 10 "Q3_robustness"
 ```
 
 Shows:
@@ -276,29 +269,43 @@ bash test_results/orchestrate_tests.sh all
 ### FUSE mount fails on subsequent phases
 - Script automatically unmounts before each phase
 - Check mount status: `mount | grep fuse_test`
-- Force unmount if needed: `sudo umount -l /home/anila/fuse_test/mount`
+- Force unmount if needed: `sudo umount -l /home/user/fuse_test/mount`
 
 ### Results not generated for a phase
-- Check logs: `cat /home/anila/test_results/logs/test_execution_[phase].log`
-- Verify config file exists: `ls /home/anila/Documents/PhD_Research/Codes/fault_injection_fuse/config/`
+- Check logs: `cat test_results/logs/test_execution_[phase].log`
+- Verify config file exists: `ls config/`
 
 ### Merge script fails
-- Ensure all phase result files exist: `ls /home/anila/test_results/test_results_*.json`
-- Check analysis log: `cat /home/anila/test_results/logs/analysis.log`
+- Ensure all phase result files exist: `ls test_results/test_results_*.json`
+- Check analysis log: `cat test_results/logs/analysis.log`
 
 ---
 
-## Next: Run Your First Complete Test
+## Running Your First Complete Test
 
 ```bash
-cd /home/anila/Documents/PhD_Research/Codes/fault_injection_fuse
+cd /path/to/fault_injection_fuse
 
 # Run complete workflow (takes ~10-15 minutes for all phases)
 ./test_results/orchestrate_tests.sh all
 
 # View results
-cat /home/anila/test_results/research_findings.json | python3 -m json.tool
+cat test_results/research_findings.json | python3 -m json.tool
 
 # Open HTML report
-xdg-open /home/anila/test_results/report.html
+xdg-open test_results/report.html
+```
+
+## Environment Setup
+
+The framework uses portable paths with optional environment variables:
+
+```bash
+# Optional: Set custom paths for your environment
+export FAULT_INJECTION_RESULTS_DIR=/home/user/test_results
+export FAULT_INJECTION_MOUNT_DIR=/home/user/fuse_test/mount
+
+# If not set, defaults will be used:
+# FAULT_INJECTION_RESULTS_DIR = ./test_results
+# FAULT_INJECTION_MOUNT_DIR = /tmp/fuse_mount_test
 ```

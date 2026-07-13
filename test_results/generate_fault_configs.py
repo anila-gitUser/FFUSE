@@ -1,3 +1,4 @@
+from config.paths import get_test_results_dir, get_merged_results_path
 #!/usr/bin/env python3
 """
 Enhanced Fault Injector Configuration Generator

@@ -12,6 +12,7 @@ import sys
 import subprocess
 from pathlib import Path
 from typing import Dict, List
+from config.paths import get_project_root
 
 def check_config_files() -> Dict[str, dict]:
     """Verify all config files have corruption_rate field"""

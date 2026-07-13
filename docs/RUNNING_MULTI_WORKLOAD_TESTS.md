@@ -1,26 +1,26 @@
-# Running Fault Injection Tests with HDF5 and IOR Workloads
+# Running Fault Injection Tests with Workloads
 
 ## Overview
 
-This document explains how to run fault injection tests on multiple workloads (HDF5, IOR, LAMMPS, PyTorch) and view the consolidated results in an HTML report.
+This document explains how to run fault injection tests on scientific computing workloads (LAMMPS and ResNet-50) and view the consolidated results in an HTML report.
 
 ## Architecture
 
-The fault injection framework now supports multiple workloads through a unified test harness:
+The fault injection framework supports scientific computing workloads through a unified test harness:
 
-- **Single orchestration script**: `orchestrate_tests.sh` remains unchanged
-- **Unified test harness**: `test_harness.py` runs all workloads in parallel for each phase
+- **Single orchestration script**: `orchestrate_tests.sh` manages all phases
+- **Unified test harness**: `test_harness.py` runs all workloads for each phase
 - **Consolidated results**: All workload results saved in same JSON file with `workload_type` field
-- **Multi-workload HTML report**: `generate_html_report.py` displays aggregate and per-workload metrics
+- **Workload HTML report**: `generate_html_report.py` displays aggregate and per-workload metrics
 
 ## Quick Start
 
 ### 1. Run a Single Phase (e.g., Baseline)
 
 ```bash
-cd /home/anila/Documents/PhD_Research/Codes/fault_injection_fuse
+cd /path/to/fault_injection_fuse
 
-# Run baseline phase (both HDF5 and IOR tests)
+# Run baseline phase (all workloads)
 ./test_results/orchestrate_tests.sh baseline
 
 # Run errors phase
@@ -34,7 +34,7 @@ cd /home/anila/Documents/PhD_Research/Codes/fault_injection_fuse
 
 ```bash
 # Navigate to test results directory
-cd /home/anila/test_results
+cd test_results
 
 # Generate report
 python generate_html_report.py
@@ -52,8 +52,8 @@ xdg-open report.html
 For each of the 7 phases (baseline, errors, short_io, transient, cascading, delayed_injection, silent_corruption):
 
 1. **Mount FUSE** with phase-specific fault injection configuration
-2. **Run HDF5 tests** through FUSE mount
-3. **Run IOR tests** through FUSE mount (in same phase)
+2. **Run LAMMPS tests** through FUSE mount
+3. **Run ResNet-50 tests** through FUSE mount (in same phase)
 4. **Collect results** - both saved to `test_results_{phase}.json`
 5. **Stop FUSE**
 6. **Next phase** with different configuration
@@ -64,12 +64,12 @@ Each phase runs workload-specific test methods:
 
 ```python
 # Phase 1: Baseline
-- run_phase1_baseline_hdf5()    # HDF5 baseline test
-- run_phase1_baseline_ior()      # IOR baseline test
+- run_phase1_baseline_lammps()   # LAMMPS baseline test
+- run_phase1_baseline_resnet()   # ResNet-50 baseline test
 
 # Phase 2: Error Injection
-- run_phase2_errors_hdf5()       # HDF5 error tests
-- run_phase2_errors_ior()        # IOR error tests
+- run_phase2_errors_lammps()    # LAMMPS error tests
+- run_phase2_errors_resnet()    # ResNet-50 error tests
 
 # ... similar for all 7 phases
 ```
@@ -83,8 +83,8 @@ Each phase produces a JSON file with results from all workloads:
 ```json
 [
   {
-    "test_id": "baseline_read",
-    "workload_type": "hdf5",
+    "test_id": "baseline_lammps",
+    "workload_type": "lammps",
     "phase": "phase_1_baseline",
     "application_crashed": false,
     "execution_time_ms": 123.45,
@@ -92,8 +92,8 @@ Each phase produces a JSON file with results from all workloads:
     ...
   },
   {
-    "test_id": "baseline_ior",
-    "workload_type": "ior",
+    "test_id": "baseline_resnet",
+    "workload_type": "resnet",
     "phase": "phase_1_baseline",
     "application_crashed": false,
     "execution_time_ms": 456.78,
@@ -106,17 +106,17 @@ Each phase produces a JSON file with results from all workloads:
 ### Merged Results
 
 ```bash
-/home/anila/test_results/
-├── test_results_baseline.json          # Phase 1: HDF5 + IOR
-├── test_results_errors.json            # Phase 2: HDF5 + IOR
-├── test_results_short_io.json          # Phase 3: HDF5 + IOR
-├── test_results_transient.json         # Phase 4: HDF5 + IOR
-├── test_results_cascading.json         # Phase 5: HDF5 + IOR
-├── test_results_delayed_injection.json # Phase 6: HDF5 + IOR
-├── test_results_silent_corruption.json # Phase 7: HDF5 + IOR
+test_results/
+├── test_results_baseline.json          # Phase 1: LAMMPS + ResNet-50
+├── test_results_errors.json            # Phase 2: LAMMPS + ResNet-50
+├── test_results_short_io.json          # Phase 3: LAMMPS + ResNet-50
+├── test_results_transient.json         # Phase 4: LAMMPS + ResNet-50
+├── test_results_cascading.json         # Phase 5: LAMMPS + ResNet-50
+├── test_results_delayed_injection.json # Phase 6: LAMMPS + ResNet-50
+├── test_results_silent_corruption.json # Phase 7: LAMMPS + ResNet-50
 ├── test_results_merged.json            # All phases combined
 ├── test_summary.json                   # Aggregate statistics
-└── report.html                         # Multi-workload HTML report
+└── report.html                         # Workload HTML report
 ```
 
 ## HTML Report Sections
@@ -129,11 +129,8 @@ The enhanced HTML report includes:
 - Overall data integrity
 
 ### 2. Workload Comparison Table
-- **HDF5 (HPC Scientific)**: Library-level I/O with metadata
-- **IOR (POSIX Benchmark)**: Direct syscall I/O
 - **LAMMPS (Molecular Dynamics)**: Simulation checkpoint I/O
-- **PyTorch ResNet-50 (AI)**: Model checkpoint I/O
-- **PyTorch LLaMA-2 (AI)**: Large model checkpoint I/O
+- **ResNet-50 (Deep Learning)**: Model checkpoint I/O
 
 Shows per-workload metrics:
 - Crash rate
@@ -141,10 +138,10 @@ Shows per-workload metrics:
 - Data integrity rate
 - Error detection rate
 
-### 3. Actual Results by Test Phase (Multi-Workload)
+### 3. Actual Results by Test Phase
 For each phase, displays:
 - Aggregate metrics
-- Workload breakdown (HDF5, IOR, etc.)
+- Workload breakdown (LAMMPS, ResNet-50)
 - Color-coded status indicators
 
 ### 4. Phase Detail Sections
@@ -162,21 +159,21 @@ Workload-specific improvement suggestions based on test results
 To run tests for only certain workloads, modify `test_harness.py`:
 
 ```python
-# Example: Run only HDF5 tests in a phase
+# Example: Run only LAMMPS tests in a phase
 def run_phase1_baseline(self):
-    self.run_phase1_baseline_hdf5()
-    # Comment out IOR test
-    # self.run_phase1_baseline_ior()
+    self.run_phase1_baseline_lammps()
+    # Comment out ResNet-50 test
+    # self.run_phase1_baseline_resnet()
 ```
 
 Or create workload-specific test harness files:
 
 ```bash
-# Run HDF5-only tests
-python test_harness_hdf5.py baseline
+# Run LAMMPS-only tests
+python test_harness_lammps.py baseline
 
-# Run IOR-only tests
-python test_harness_ior.py baseline
+# Run ResNet-50-only tests
+python test_harness_resnet.py baseline
 ```
 
 ## Interpreting Results
@@ -185,10 +182,8 @@ python test_harness_ior.py baseline
 
 | Workload | Expected Behavior | Interpretation |
 |----------|------------------|----------------|
-| HDF5 | May handle errors at library level | Higher crash rate if library doesn't catch errors |
-| IOR | Direct syscall, minimal error handling | App-level error handling only |
 | LAMMPS | Application-level checkpointing | Depends on checkpoint library error handling |
-| PyTorch | Model save/load error handling | Framework-level error recovery |
+| ResNet-50 | Model save/load error handling | Framework-level error recovery |
 
 ### Key Metrics
 
@@ -218,7 +213,7 @@ python test_harness_ior.py baseline
 ./test_results/orchestrate_tests.sh analyze
 
 # 4. Generate HTML report with workload comparison
-cd /home/anila/test_results
+cd test_results
 python generate_html_report.py
 
 # 5. View report
@@ -250,7 +245,7 @@ sudo make install
 mount | grep fuse
 
 # Unmount if needed
-sudo umount -l /home/anila/fuse_test/mount
+sudo umount -l /home/user/fuse_test/mount
 
 # Check FUSE process
 ps aux | grep passthrough
@@ -263,13 +258,13 @@ pkill -9 passthrough
 
 ```bash
 # Check test results files
-ls -lh /home/anila/test_results/test_results_*.json
+ls -lh test_results/test_results_*.json
 
 # Verify workload_type field is present
-cat /home/anila/test_results/test_results_baseline.json | grep "\"workload_type\""
+cat test_results/test_results_baseline.json | grep "\"workload_type\""
 
 # Check for errors in test execution
-cat /home/anila/test_results/logs/test_execution_baseline.log | grep ERROR
+cat test_results/logs/test_execution_baseline.log | grep ERROR
 ```
 
 ## Next Steps for More Workloads

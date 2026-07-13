@@ -1,3 +1,4 @@
+from config.paths import get_test_results_dir, get_merged_results_path
 """
 Graph 1: Crash Rate by Fault Phase - LAMMPS vs ResNet-50
 LAMMPS  = #2392b7 (blue)

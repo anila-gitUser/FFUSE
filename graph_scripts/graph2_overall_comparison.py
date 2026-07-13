@@ -1,3 +1,4 @@
+from config.paths import get_test_results_dir, get_merged_results_path
 """
 Graph 2: Overall Resilience Metrics - LAMMPS vs ResNet-50
 Three metrics side-by-side: Crash Rate, Silent Failure, Data Integrity

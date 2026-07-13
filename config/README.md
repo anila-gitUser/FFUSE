@@ -1,6 +1,6 @@
 # FUSE Fault Injection Configuration Files
 
-This directory contains fault injection configurations for different test phases.
+This directory contains fault injection configurations for different test phases used with LAMMPS and ResNet-50 workloads.
 
 ## Configuration Files
 

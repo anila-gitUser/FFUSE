@@ -1,3 +1,4 @@
+from config.paths import get_test_results_dir, get_merged_results_path
 """
 LAMMPS vs ResNet-50 Radar Chart - Resilience Profile
 Fixed to show proper spider web visualization
@@ -44,7 +45,7 @@ C_TEXT    = "#444841"      # Dark gray text
 C_BORDER  = "#5F5E5A"      # Dark gray border
 
 # Load test results
-results_file = Path("/home/anila/test_results/test_results_merged.json")
+results_file = Path(str(get_merged_results_path()))
 with open(results_file, 'r') as f:
     data = json.load(f)
 

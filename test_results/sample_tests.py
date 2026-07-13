@@ -1,3 +1,4 @@
+from config.paths import get_test_results_dir, get_merged_results_path
 #!/usr/bin/env python3
 """
 Sample Test Runner - Demonstrates how to use the testing framework
@@ -15,8 +16,8 @@ class SampleTestRunner:
     """Run sample tests to demonstrate framework usage"""
     
     def __init__(self):
-        self.results_dir = Path("/home/anila/test_results")
-        self.workspace = Path("/home/anila/Documents/PhD_Research/Codes/fault_injection_fuse")
+        self.results_dir = Path(str(get_test_results_dir()))
+        self.workspace = Path(str(get_project_root()))
         
     def list_available_tests(self):
         """List all available test configurations"""

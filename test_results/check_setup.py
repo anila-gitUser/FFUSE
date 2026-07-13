@@ -1,3 +1,4 @@
+from config.paths import get_test_results_dir, get_merged_results_path
 #!/usr/bin/env python3
 """
 Framework Initialization Checker - Verify everything is in place
@@ -10,7 +11,7 @@ from datetime import datetime
 
 def check_files():
     """Check all required files exist"""
-    base_path = Path("/home/anila/Documents/PhD_Research/Codes/fault_injection_fuse")
+    base_path = Path(str(get_project_root()))
     
     required_docs = [
         "QUICKSTART.md",

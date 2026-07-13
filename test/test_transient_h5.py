@@ -3,8 +3,9 @@ import h5py
 import numpy as np
 import sys
 import time
+from config.paths import get_fuse_mount_path
 
-mount_path = "/home/anila/fuse_mount_test"
+mount_path = str(get_fuse_mount_path())
 h5_file = f"{mount_path}/transient_test.h5"
 
 print(f"[TEST] Creating HDF5 file: {h5_file}")
