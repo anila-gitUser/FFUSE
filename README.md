@@ -697,7 +697,7 @@ This project includes code from FUSE examples. See individual files for license 
 ## References
 
 - **[FUSE Documentation](https://github.com/libfuse/libfuse)** - Filesystem in Userspace
-- **[LAMMPS Molecular Dynamics](https://https://www.lammps.org/)** - Large-scale Atomic/Molecular Massively Parallel Simulator
+- **[LAMMPS Molecular Dynamics](https://www.lammps.org/)** - Large-scale Atomic/Molecular Massively Parallel Simulator
 - **[PyTorch Documentation](https://pytorch.org/docs/stable/index.html)** - Deep learning framework
 - **[ResNet-50 Architecture](https://arxiv.org/abs/1512.03385)** - Deep residual networks
 
