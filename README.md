@@ -685,7 +685,7 @@ Contributions are welcome! Areas for improvement:
 - **[ENVIRONMENT_SETUP.md](docs/ENVIRONMENT_SETUP.md)** - Environment variable configuration
 - **[RUNNING_MULTI_WORKLOAD_TESTS.md](docs/RUNNING_MULTI_WORKLOAD_TESTS.md)** - Multi-workload testing guide
 - **[SILENT_CORRUPTION_DETECTION.md](docs/SILENT_CORRUPTION_DETECTION.md)** - Silent corruption detection mechanisms
-- **[test_phases_diagram.md](docs/test_phases_diagram.md)** - Visual diagram of all test phases
+- **[test_phases_diagram.md](docs/test_phases_description.md)** - Description of all test phases
 
 ### Configuration Reference
 - **[config/README.md](config/README.md)** - Detailed parameter descriptions
