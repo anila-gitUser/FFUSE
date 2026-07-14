@@ -68,4 +68,4 @@ The harness writes phase results and summaries into the test-results output area
 
 ## Notes
 
-This diagram reflects the behavior implemented in the current harness and config files rather than the earlier placeholder descriptions. The implementation currently focuses on LAMMPS and ResNet-50 as the workload pair for each phase.
+This description reflects the behavior implemented in the current harness and config files rather than the earlier placeholder descriptions. The implementation currently focuses on LAMMPS and ResNet-50 as the workload pair for each phase.
