@@ -1,4 +1,3 @@
-from config.paths import get_test_results_dir, get_merged_results_path
 #!/usr/bin/env python3
 """
 LAMMPS + ResNet-50 Fault Injection Test Executor
@@ -27,8 +26,13 @@ from dataclasses import dataclass, asdict
 from typing import Optional, List, Dict
 import hashlib
 
-# Add parent directory to path for importing workloads
-sys.path.insert(0, str(Path(__file__).parent.parent))
+# Ensure the project root is importable when this script is launched
+# from the test_results directory or via the orchestration wrapper.
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from config.paths import get_test_results_dir, get_merged_results_path, get_project_root
 
 from workloads.lammps_helper import (
     check_environment as check_lammps_environment,
@@ -77,9 +81,15 @@ class TestResult:
 class TestHarness:
     """Test execution harness for LAMMPS and ResNet-50 workloads"""
     
-    def __init__(self, base_dir="/home/anila/fuse_test",
-                 results_dir=str(get_test_results_dir()),
-                 config_dir=str(get_project_root())):
+    def __init__(self, base_dir=None,
+                 results_dir=None,
+                 config_dir=None):
+        if base_dir is None:
+            base_dir = str(Path.home() / "fuse_test")
+        if results_dir is None:
+            results_dir = str(get_test_results_dir())
+        if config_dir is None:
+            config_dir = str(get_project_root())
         self.base_dir = Path(base_dir)
         self.backing_dir = self.base_dir / "backing"
         self.mount_dir = self.base_dir / "mount"

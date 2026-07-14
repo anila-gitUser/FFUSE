@@ -1043,7 +1043,7 @@ test_results.json:
     </footer>
 """
     
-    def save_report(self, output_file="/home/anila/test_results/report.html"):
+    def save_report(self, output_file=None):
         """Save HTML report to file"""
         html = self.generate_html()
         
@@ -1060,7 +1060,7 @@ def main():
     if len(sys.argv) > 1:
         output_file = sys.argv[1]
     else:
-        output_file = "/home/anila/test_results/report.html"
+        output_file = str(get_test_results_dir() / "report.html")
     
     generator.save_report(output_file)
 

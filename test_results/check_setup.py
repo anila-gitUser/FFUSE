@@ -63,10 +63,10 @@ def check_files():
     # Check directories
     print("📁 Directories:")
     required_dirs = [
-        "/home/anila/test_results/configs",
-        "/home/anila/test_results/logs",
-        "/home/anila/test_results/reports",
-        "/home/anila/test_results/data"
+        str(get_test_results_dir() / "configs"),
+        str(get_test_results_dir() / "logs"),
+        str(get_test_results_dir() / "reports"),
+        str(get_test_results_dir() / "data")
     ]
     
     all_dirs_ok = True
@@ -74,7 +74,7 @@ def check_files():
         path = Path(dir_path)
         exists = path.exists()
         status = "✓" if exists else "✗"
-        rel_path = dir_path.replace("/home/anila/", "~/")
+        rel_path = str(Path(dir_path).expanduser())
         print(f"  {status} {rel_path}/")
         if not exists:
             all_dirs_ok = False
@@ -96,11 +96,11 @@ def check_files():
         if not all_scripts_ok:
             print()
             print("To fix script permissions:")
-            print("  chmod +x /home/anila/Documents/PhD_Research/Codes/fault_injection_fuse/test_results/*.{py,sh}")
+            print(f"  chmod +x {base_path / 'test_results'}/*.{{py,sh}}")
         if not all_dirs_ok:
             print()
             print("To create missing directories:")
-            print("  mkdir -p /home/anila/test_results/{configs,logs,reports,data}")
+            print(f"  mkdir -p {get_test_results_dir()}/{{configs,logs,reports,data}}")
         return False
 
 if __name__ == "__main__":

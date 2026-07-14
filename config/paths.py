@@ -13,7 +13,7 @@ def get_project_root():
     Get the project root directory using the location of this config file.
     This makes paths portable across different machines.
     """
-    return Path(__file__).resolve().parent
+    return Path(__file__).resolve().parent.parent
 
 
 def get_test_results_dir():

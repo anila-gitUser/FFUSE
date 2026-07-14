@@ -20,8 +20,8 @@ import statistics
 class TestResultAnalyzer:
     """Analyze test results and generate insights"""
     
-    def __init__(self, results_file: str = "/home/anila/test_results/test_results.json"):
-        self.results_file = Path(results_file)
+    def __init__(self, results_file: str = None):
+        self.results_file = Path(results_file) if results_file is not None else get_test_results_dir() / "test_results.json"
         self.results: List[Dict] = []
         self.load_results()
     
@@ -385,7 +385,7 @@ class TestResultAnalyzer:
         
         return recommendations
     
-    def save_report(self, output_file: str = "/home/anila/test_results/research_findings.json") -> bool:
+    def save_report(self, output_file: str = None) -> bool:
         """Save analysis report"""
         try:
             findings = self.generate_research_findings()
@@ -446,7 +446,7 @@ def main():
     if len(sys.argv) > 1:
         results_file = sys.argv[1]
     else:
-        results_file = "/home/anila/test_results/test_results.json"
+        results_file = str(get_test_results_dir() / "test_results.json")
     
     analyzer = TestResultAnalyzer(results_file)
     analyzer.print_summary()

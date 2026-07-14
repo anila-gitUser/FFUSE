@@ -44,7 +44,9 @@ class FaultModel(Enum):
 class FaultInjectorConfigGenerator:
     """Generate fault injection configurations"""
     
-    def __init__(self, output_dir="/home/anila/test_results/configs"):
+    def __init__(self, output_dir=None):
+        if output_dir is None:
+            output_dir = str(Path(__file__).resolve().parent.parent / "test_results_data" / "configs")
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
     
@@ -164,7 +166,7 @@ class FaultInjectorConfigGenerator:
                         {
                             "test_id": "baseline_read",
                             "description": "Read HDF5 file without faults",
-                            "command": "h5dump -A /home/anila/fuse_test/mount/test.h5"
+                            "command": f"h5dump -A {Path.home()/ 'fuse_test' / 'mount' / 'test.h5'}"
                         },
                         {
                             "test_id": "baseline_write",  
