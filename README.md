@@ -697,7 +697,7 @@ This project includes code from FUSE examples. See individual files for license 
 ## References
 
 - **[FUSE Documentation](https://github.com/libfuse/libfuse)** - Filesystem in Userspace
-- **[LAMMPS Molecular Dynamics](https://lammps.sandia.gov/)** - Large-scale Atomic/Molecular Massively Parallel Simulator
+- **[LAMMPS Molecular Dynamics](https://https://www.lammps.org/)** - Large-scale Atomic/Molecular Massively Parallel Simulator
 - **[PyTorch Documentation](https://pytorch.org/docs/stable/index.html)** - Deep learning framework
 - **[ResNet-50 Architecture](https://arxiv.org/abs/1512.03385)** - Deep residual networks
 
@@ -707,11 +707,11 @@ If you use this framework in your research, please cite:
 
 ```bibtex
 @software{fault_injection_fuse,
-  title={FUSE HDF5 Fault Injection Framework},
-  author={Your Name},
+  title={FUSE Fault Injection Framework},
+  author={Anila Ghazanfar, Julian M. Kunkel},
   year={2026},
   url={https://github.com/yourusername/fault_injection_fuse},
-  note={A comprehensive fault injection testing framework for HDF5 applications}
+  note={A comprehensive fault injection testing framework for HPC & AI applications}
 }
 ```
 
